@@ -30,12 +30,14 @@ import {
   Transaction,
 } from './types';
 import {
+  computeFnbAnalytics,
   computeSummary,
   duplicateTransaction,
   formatIndoDate,
   getAllowedOperationalDates,
   getShortTimeStr,
   makeId,
+  mergePetugasNames,
   moveRow,
   recalcTransaction,
   reorderRows,
@@ -47,6 +49,8 @@ import {
 import {
   formatBytes,
   getLocalStorageStatus,
+  getPreviousClosingCash,
+  dailyStorageKey,
   loadAllDailyStates,
   loadDailyState,
   loadPrintConfig,
@@ -56,6 +60,12 @@ import {
   savePrintConfig,
   saveSettings,
 } from './utils/storage';
+import {
+  idbGetStorageStatus,
+  idbPurgeOlderThan,
+  idbSaveDailyReport,
+} from './utils/indexedDbStorage';
+import { saveHybridTxtFile, serializeDailyToHybridTxt } from './utils/txtArchive';
 import { useRealtimeClock } from './hooks/useRealtimeClock';
 import { LockedDateBanner } from './components/LockedDateBanner';
 import { AttendanceTab } from './components/AttendanceTab';
@@ -63,7 +73,7 @@ import { TransactionForm } from './components/TransactionForm';
 import { CatalogManagers } from './components/CatalogManagers';
 import { ExcelWorksheet } from './components/ExcelWorksheet';
 import { MacroPanel } from './components/MacroPanel';
-import { CashReconciliation } from './components/CashReconciliation';
+import { CashLedgerSection } from './components/CashLedgerSection';
 import { ChecklistCard } from './components/ChecklistCard';
 import { AnalyticsTab } from './components/AnalyticsTab';
 import { ArchiveTab } from './components/ArchiveTab';
@@ -100,11 +110,30 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('closing');
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [printConfig, setPrintConfig] = useState<PrintConfig>(() => loadPrintConfig());
-  const [daily, setDaily] = useState<DailyState>(() => loadDailyState(activeOpDate));
+  const [daily, setDaily] = useState<DailyState>(() => {
+    const hasSaved = typeof localStorage !== 'undefined' && Boolean(localStorage.getItem(dailyStorageKey(activeOpDate)));
+    const loaded = loadDailyState(activeOpDate);
+    if (!hasSaved) {
+      const prev = getPreviousClosingCash(activeOpDate);
+      if (prev) {
+        return {
+          ...loaded,
+          cash: {
+            ...loaded.cash,
+            modal: prev.closingBalance,
+            openingBalanceNote: `Otomatis dari saldo akhir ${prev.date}`,
+          },
+        };
+      }
+    }
+    return loaded;
+  });
   const [archiveVersion, setArchiveVersion] = useState(0);
+  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<string>('');
 
-  // Storage monitoring (local by default; optional Cloudflare Pages API when cloudSyncEnabled === true)
+  // Storage monitoring (IndexedDB + localStorage by default; optional Cloudflare Pages API when cloudSyncEnabled === true)
   const [cloudStorageStatus, setCloudStorageStatus] = useState<StorageStatusInfo | null>(null);
+  const [idbStorageStatus, setIdbStorageStatus] = useState<StorageStatusInfo | null>(null);
   const [storageWarningDismissed, setStorageWarningDismissed] = useState(false);
   const [quotaErrorTriggered, setQuotaErrorTriggered] = useState(false);
 
@@ -135,8 +164,19 @@ export default function App() {
   useEffect(() => {
     if (prevOpDateRef.current !== activeOpDate) {
       prevOpDateRef.current = activeOpDate;
-      const fresh = loadDailyState(activeOpDate);
-      setDaily(fresh);
+      const hasSaved = Boolean(localStorage.getItem(dailyStorageKey(activeOpDate)));
+      const loaded = loadDailyState(activeOpDate);
+      if (!hasSaved) {
+        const prev = getPreviousClosingCash(activeOpDate);
+        if (prev) {
+          loaded.cash = {
+            ...loaded.cash,
+            modal: prev.closingBalance,
+            openingBalanceNote: `Otomatis dari saldo akhir ${prev.date}`,
+          };
+        }
+      }
+      setDaily(loaded);
       setPastTxs([]);
       setFutureTxs([]);
       setEditingTxId(null);
@@ -151,6 +191,17 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [settings.localQuotaMb, daily, settings, archiveVersion],
   );
+
+  // IndexedDB storage status check
+  useEffect(() => {
+    let cancelled = false;
+    idbGetStorageStatus(Math.max(50, settings.localQuotaMb)).then((st) => {
+      if (!cancelled && st) setIdbStorageStatus(st);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.localQuotaMb, archiveVersion]);
 
   // Optional Cloudflare Pages storage status check (ONLY when explicitly enabled)
   useEffect(() => {
@@ -182,7 +233,7 @@ export default function App() {
     };
   }, [settings.cloudSyncEnabled, archiveVersion]);
 
-  const effectiveStorageStatus = cloudStorageStatus || localStorageStatus;
+  const effectiveStorageStatus = cloudStorageStatus || idbStorageStatus || localStorageStatus;
 
   const allArchiveStates = useMemo(() => {
     const saved = loadAllDailyStates();
@@ -193,12 +244,17 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [daily, archiveVersion]);
 
-  // Persist daily state safely
+  // Persist daily state safely to localStorage + IndexedDB (.txt + photos) + optional Cloud Sync
   const persistDaily = useCallback(
     (next: DailyState) => {
       const enforced = { ...next, date: activeOpDate };
       setDaily(enforced);
       const res = saveDailyState(enforced);
+      idbSaveDailyReport(enforced, settings.branding.outletName).then((idbRes) => {
+        if (idbRes.ok) {
+          setLastAutoSavedAt(getShortTimeStr());
+        }
+      });
       setArchiveVersion((v) => v + 1);
       if (res.quotaExceeded) {
         setQuotaErrorTriggered(true);
@@ -206,10 +262,11 @@ export default function App() {
       }
       // Best-effort sync to Cloudflare Pages when explicitly enabled
       if (settings.cloudSyncEnabled) {
+        const txtContent = serializeDailyToHybridTxt(enforced, settings.branding.outletName);
         fetch('/api/reports', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(enforced),
+          body: JSON.stringify({ ...enforced, txtContent }),
         })
           .then((r) => {
             if (r.status === 507 || r.status === 413) {
@@ -218,11 +275,11 @@ export default function App() {
             }
           })
           .catch(() => {
-            // Offline: remain safely stored in localStorage
+            // Offline: remain safely stored in localStorage / IndexedDB
           });
       }
     },
-    [activeOpDate, notify, settings.cloudSyncEnabled],
+    [activeOpDate, notify, settings.branding.outletName, settings.cloudSyncEnabled],
   );
 
   // Persist settings
@@ -267,8 +324,16 @@ export default function App() {
     notify('info', 'Perubahan dikembalikan (Redo).');
   };
 
-  // Summary KPIs
+  // Summary KPIs & sold F&B stock map
   const summary = useMemo(() => computeSummary(daily.transactions), [daily.transactions]);
+  const fnbSoldMap = useMemo(() => {
+    const stats = computeFnbAnalytics(daily.transactions);
+    const map: Record<string, number> = {};
+    stats.forEach((s) => {
+      map[s.name.toLowerCase()] = s.qty;
+    });
+    return map;
+  }, [daily.transactions]);
 
   // ---------- ATTENDANCE HANDLERS ----------
   const handleCaptureGeo = () => {
@@ -292,8 +357,8 @@ export default function App() {
 
   const handleAddAttendance = (record: AttendanceRecord) => {
     const nextAtt = [...daily.attendance, record];
-    const autoPetugas =
-      daily.petugas.trim() || Array.from(new Set(nextAtt.map((a) => a.name))).join(', ');
+    // Root-cause bug fix: always append new checked-in staff without overwriting prior names
+    const autoPetugas = mergePetugasNames(daily.petugas, record.name);
     persistDaily({ ...daily, attendance: nextAtt, petugas: autoPetugas });
   };
 
@@ -462,11 +527,33 @@ export default function App() {
   const handleSeedSampleArchive = (states: DailyState[]) => {
     states.forEach((st) => {
       saveDailyState(st);
+      idbSaveDailyReport(st, settings.branding.outletName);
       if (st.date === activeOpDate) {
         setDaily(st);
       }
     });
     setArchiveVersion((v) => v + 1);
+  };
+
+  const handleImportTxtStates = (states: DailyState[]) => {
+    states.forEach((st) => {
+      saveDailyState(st);
+      idbSaveDailyReport(st, settings.branding.outletName);
+      if (st.date === activeOpDate) {
+        setDaily(st);
+      }
+    });
+    setArchiveVersion((v) => v + 1);
+  };
+
+  const handleSaveTxtArchive = async () => {
+    try {
+      const res = await saveHybridTxtFile(daily, settings.branding.outletName, true);
+      setLastAutoSavedAt(getShortTimeStr());
+      notify('success', `Arsip ringan .txt tersimpan (${res.filename}).`);
+    } catch (err) {
+      notify('error', `Gagal menyimpan arsip .txt: ${(err as Error).message}`);
+    }
   };
 
   const handleSaveArchivedDay = (
@@ -488,6 +575,7 @@ export default function App() {
     ];
     const finalDoc: DailyState = { ...updated, auditLog: nextAudit };
     saveDailyState(finalDoc);
+    idbSaveDailyReport(finalDoc, settings.branding.outletName);
     if (finalDoc.date === activeOpDate) {
       setDaily(finalDoc);
     }
@@ -497,6 +585,7 @@ export default function App() {
 
   const handlePurgeOldData = (cutoffIso: string): number => {
     const deleted = purgeOlderThanDate(cutoffIso, activeOpDate);
+    idbPurgeOlderThan(cutoffIso, activeOpDate);
     setQuotaErrorTriggered(false);
     setArchiveVersion((v) => v + 1);
     return deleted;
@@ -616,6 +705,11 @@ export default function App() {
 
           {/* Zone 3: Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {lastAutoSavedAt && (
+              <span className="hidden xl:inline text-[11px] font-medium text-slate-500 whitespace-nowrap mr-1">
+                Tersimpan otomatis {lastAutoSavedAt}
+              </span>
+            )}
             <PWAInstallButton />
             <button
               type="button"
@@ -645,7 +739,12 @@ export default function App() {
         {/* Mobile quick guide strip */}
         <div className="flex md:hidden items-center justify-between gap-2 no-print">
           <span className="text-[11px] font-medium text-slate-500">
-            {effectiveStorageStatus.source === 'cloud' ? 'Cloud Sync' : 'Mode Lokal'} · {effectiveStorageStatus.percent}% terpakai
+            {lastAutoSavedAt
+              ? `Tersimpan ${lastAutoSavedAt}`
+              : effectiveStorageStatus.source === 'cloud'
+                ? 'Cloud Sync'
+                : 'Mode Lokal'}{' '}
+            · {effectiveStorageStatus.percent}% terpakai
           </span>
           <button
             type="button"
@@ -745,6 +844,7 @@ export default function App() {
             attendance={daily.attendance}
             settings={settings}
             checksBuka={daily.checks.Buka}
+            dailyState={daily}
             onCaptureGeo={handleCaptureGeo}
             onAddAttendance={handleAddAttendance}
             onCheckout={handleCheckoutAttendance}
@@ -769,6 +869,7 @@ export default function App() {
 
             <CatalogManagers
               settings={settings}
+              fnbSoldMap={fnbSoldMap}
               onUpdatePackages={handleUpdatePackages}
               onResetPackages={handleResetPackages}
               onUpdateFnbMenu={handleUpdateFnbMenu}
@@ -807,10 +908,18 @@ export default function App() {
               onNotify={notify}
             />
 
-            <CashReconciliation
+            <CashLedgerSection
               cash={daily.cash}
               transactions={daily.transactions}
-              onChange={(next: CashState) => persistDaily({ ...daily, cash: next })}
+              cashEntries={daily.cashEntries || []}
+              petugasLabel={daily.petugas}
+              onChangeCash={(next: CashState) => persistDaily({ ...daily, cash: next })}
+              onChangeEntries={(nextEntries) => persistDaily({ ...daily, cashEntries: nextEntries })}
+              onUpdateLedger={(nextCash, nextEntries) =>
+                persistDaily({ ...daily, cash: nextCash, cashEntries: nextEntries })
+              }
+              onSaveTxtArchive={handleSaveTxtArchive}
+              onNotify={notify}
             />
 
             <ChecklistCard
@@ -841,6 +950,7 @@ export default function App() {
             settings={settings}
             printConfig={printConfig}
             onSeedSampleArchive={handleSeedSampleArchive}
+            onImportTxtStates={handleImportTxtStates}
             onSaveArchivedDay={handleSaveArchivedDay}
             onNotify={notify}
           />
@@ -860,8 +970,12 @@ export default function App() {
       {/* Clean Minimal Footer with Quiet Storage Status */}
       <footer className="hidden md:block border-t border-slate-200 bg-white py-3.5 px-6 text-center text-xs text-slate-500 no-print">
         {settings.branding.outletName} · {settings.branding.tagline} ·{' '}
-        {effectiveStorageStatus.source === 'cloud' ? 'Cloud Sync Aktif' : 'Mode Lokal'} ·{' '}
-        {formatBytes(effectiveStorageStatus.usedBytes)} / {formatBytes(effectiveStorageStatus.limitBytes)} ({effectiveStorageStatus.percent}%)
+        {effectiveStorageStatus.source === 'cloud'
+          ? 'Cloud Sync Aktif'
+          : effectiveStorageStatus.source === 'indexeddb'
+            ? 'Penyimpanan IndexedDB Lokal'
+            : 'Mode Lokal'}{' '}
+        · {formatBytes(effectiveStorageStatus.usedBytes)} / {formatBytes(effectiveStorageStatus.limitBytes)} ({effectiveStorageStatus.percent}%)
       </footer>
 
       {/* Mobile Bottom Thumb Navigation Bar (5 compact items) */}

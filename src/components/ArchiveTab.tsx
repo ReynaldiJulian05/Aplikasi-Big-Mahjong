@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -22,6 +22,7 @@ import {
   LockOpen,
   Save,
   Sparkles,
+  Upload,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -31,7 +32,7 @@ import {
   PrintConfig,
 } from '../types';
 import {
-  computeCashReconciliation,
+  computeCashLedger,
   computeRecapPeriod,
   computeSummary,
   formatIndoDate,
@@ -42,6 +43,7 @@ import {
   shiftDateISO,
 } from '../utils/operations';
 import { exportRecapExcel, generateRecapPdfBlob, triggerDownload } from '../utils/exporters';
+import { parseHybridTxt } from '../utils/txtArchive';
 import { OwnerPinModal } from './OwnerPinModal';
 
 interface ArchiveTabProps {
@@ -50,6 +52,7 @@ interface ArchiveTabProps {
   settings: AppSettings;
   printConfig: PrintConfig;
   onSeedSampleArchive: (states: DailyState[]) => void;
+  onImportTxtStates?: (states: DailyState[]) => void;
   onSaveArchivedDay: (updated: DailyState, auditReason: string, newPinHash?: string) => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
@@ -62,10 +65,14 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
   settings,
   printConfig,
   onSeedSampleArchive,
+  onImportTxtStates,
   onSaveArchivedDay,
   onNotify,
 }) => {
-  const [periodMode, setPeriodMode] = useState<'7d' | 'month' | 'custom'>('7d');
+  const [periodMode, setPeriodMode] = useState<'daily' | '7d' | 'month' | 'year' | 'custom'>('7d');
+  const [dailyPick, setDailyPick] = useState(todayIso);
+  const [monthPick, setMonthPick] = useState(todayIso.slice(0, 7));
+  const [yearPick, setYearPick] = useState(todayIso.slice(0, 4));
   const [customStart, setCustomStart] = useState(shiftDateISO(todayIso, -13));
   const [customEnd, setCustomEnd] = useState(todayIso);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -75,10 +82,22 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
   const [pendingNewPinHash, setPendingNewPinHash] = useState<string | undefined>(undefined);
   const [editDraft, setEditDraft] = useState<DailyState | null>(null);
   const [busyExport, setBusyExport] = useState(false);
+  const txtInputRef = useRef<HTMLInputElement>(null);
 
   const range = useMemo(() => {
+    if (periodMode === 'daily') {
+      return { start: dailyPick, end: dailyPick };
+    }
     if (periodMode === 'month') {
-      return { start: `${todayIso.slice(0, 7)}-01`, end: todayIso };
+      const [y, m] = monthPick.split('-').map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      return {
+        start: `${monthPick}-01`,
+        end: `${monthPick}-${String(lastDay).padStart(2, '0')}`,
+      };
+    }
+    if (periodMode === 'year') {
+      return { start: `${yearPick}-01-01`, end: `${yearPick}-12-31` };
     }
     if (periodMode === 'custom') {
       return {
@@ -87,7 +106,7 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
       };
     }
     return { start: shiftDateISO(todayIso, -6), end: todayIso };
-  }, [periodMode, todayIso, customStart, customEnd]);
+  }, [periodMode, todayIso, dailyPick, monthPick, yearPick, customStart, customEnd]);
 
   const recap = useMemo(
     () => computeRecapPeriod(allStates, range.start, range.end),
@@ -137,7 +156,12 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
   const activeCash = useMemo(
     () =>
       displayReport
-        ? computeCashReconciliation(displayReport.cash, displayReport.transactions)
+        ? computeCashLedger(
+            displayReport.cash,
+            displayReport.transactions,
+            displayReport.cashEntries || [],
+            displayReport.petugas,
+          )
         : null,
     [displayReport],
   );
@@ -149,6 +173,33 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
       setSelectedDate(sample[0].date);
     }
     onNotify('success', `Riwayat contoh ${sample.length} hari berhasil dimuat ke Arsip.`);
+  };
+
+  const handleImportTxtFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+    const parsedStates: DailyState[] = [];
+    for (const f of files) {
+      try {
+        const text = await f.text();
+        const st = parseHybridTxt(text);
+        if (st) parsedStates.push(st);
+      } catch {
+        // ignore unreadable file
+      }
+    }
+    if (!parsedStates.length) {
+      onNotify('error', 'Tidak ditemukan file arsip .txt BIG MAHJONG yang valid.');
+      return;
+    }
+    if (onImportTxtStates) {
+      onImportTxtStates(parsedStates);
+    } else {
+      onSeedSampleArchive(parsedStates);
+    }
+    setSelectedDate(parsedStates[0].date);
+    onNotify('success', `${parsedStates.length} file arsip .txt berhasil digabungkan ke Rekap!`);
   };
 
   const handleExportRecapPdf = () => {
@@ -169,7 +220,7 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
     setBusyExport(true);
     try {
       const fn = await exportRecapExcel(recap, settings.branding, printConfig);
-      onNotify('success', `Rekap Excel 5 sheet diekspor: ${fn}`);
+      onNotify('success', `Rekap Excel 6 sheet (dengan Rekap_Kas) diekspor: ${fn}`);
     } finally {
       setBusyExport(false);
     }
@@ -207,20 +258,22 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 mr-1 text-slate-700 font-bold text-xs">
             <Calendar className="w-4 h-4" style={{ color: 'var(--brand-primary, #991B1B)' }} />
-            Periode Rekap:
+            Rekap &amp; Arsip (.txt):
           </div>
           {(
             [
-              { id: '7d', label: '7 Hari Terakhir' },
-              { id: 'month', label: 'Bulan Ini' },
-              { id: 'custom', label: 'Rentang Kustom' },
+              { id: 'daily', label: 'Harian' },
+              { id: '7d', label: 'Mingguan (7H)' },
+              { id: 'month', label: 'Bulanan' },
+              { id: 'year', label: 'Tahunan' },
+              { id: 'custom', label: 'Kustom' },
             ] as const
           ).map((m) => (
             <button
               key={m.id}
               type="button"
               onClick={() => setPeriodMode(m.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
                 periodMode === m.id
                   ? 'text-white border-transparent'
                   : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -230,6 +283,41 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
               {m.label}
             </button>
           ))}
+          {periodMode === 'daily' && (
+            <input
+              type="date"
+              value={dailyPick}
+              onChange={(e) => setDailyPick(e.target.value)}
+              aria-label="Pilih tanggal harian"
+              className="px-2 py-1 border border-slate-300 rounded-md font-mono text-xs"
+            />
+          )}
+          {periodMode === 'month' && (
+            <input
+              type="month"
+              value={monthPick}
+              onChange={(e) => setMonthPick(e.target.value)}
+              aria-label="Pilih bulan rekap"
+              className="px-2 py-1 border border-slate-300 rounded-md font-mono text-xs"
+            />
+          )}
+          {periodMode === 'year' && (
+            <select
+              value={yearPick}
+              onChange={(e) => setYearPick(e.target.value)}
+              aria-label="Pilih tahun rekap"
+              className="px-2 py-1 border border-slate-300 rounded-md font-mono text-xs bg-white"
+            >
+              {[0, 1, 2, 3].map((delta) => {
+                const yr = String(Number(todayIso.slice(0, 4)) - delta);
+                return (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                );
+              })}
+            </select>
+          )}
           {periodMode === 'custom' && (
             <div className="flex items-center gap-1.5 text-xs">
               <input
@@ -252,13 +340,29 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={txtInputRef}
+            type="file"
+            accept=".txt,text/plain"
+            multiple
+            className="hidden"
+            onChange={handleImportTxtFiles}
+          />
+          <button
+            type="button"
+            onClick={() => txtInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-900 bg-white text-slate-900 hover:bg-slate-900 hover:text-white transition cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Import / Gabungkan .txt
+          </button>
           <button
             type="button"
             onClick={handleLoadSampleWeek}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Muat Riwayat 7 Hari Contoh
+            Contoh 7H
           </button>
           <button
             type="button"
@@ -276,7 +380,7 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
             style={{ backgroundColor: '#047857' }}
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            {busyExport ? 'Menyiapkan...' : 'Rekap Excel (5 Sheet)'}
+            {busyExport ? 'Menyiapkan...' : 'Rekap Excel (6 Sheet)'}
           </button>
         </div>
       </div>
@@ -333,6 +437,50 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
           <p className="mt-0.5 text-[11px] text-slate-500">
             {recap.totalCashVariance === 0 ? 'Seluruh kas laci klop' : 'Perlu cek rincian harian'}
           </p>
+        </div>
+      </div>
+
+      {/* Period Cash Ledger Summary Strip */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+            Rekap Laporan Uang Kas Periode
+          </h3>
+          <span className="text-[11px] font-mono text-slate-500">
+            {recap.allCashEntries.length} mutasi kas
+          </span>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-semibold text-slate-500 uppercase">Saldo Awal</div>
+            <div className="font-mono font-bold text-slate-900 tabular-nums mt-0.5">
+              {rp(recap.openingBalancePeriod)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-semibold text-slate-500 uppercase">Total Debit (Masuk)</div>
+            <div className="font-mono font-bold text-emerald-700 tabular-nums mt-0.5">
+              {rp(recap.totalCashDebit)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-semibold text-slate-500 uppercase">Total Kredit (Keluar)</div>
+            <div className="font-mono font-bold text-red-700 tabular-nums mt-0.5">
+              {rp(recap.totalCashCredit)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="text-[10px] font-semibold text-slate-500 uppercase">Setoran Owner</div>
+            <div className="font-mono font-bold text-slate-800 tabular-nums mt-0.5">
+              {rp(recap.totalOwnerDeposit)}
+            </div>
+          </div>
+          <div className="col-span-2 lg:col-span-1 rounded-lg bg-slate-900 text-white p-2.5">
+            <div className="text-[10px] font-semibold text-slate-300 uppercase">Saldo Akhir Kas</div>
+            <div className="font-mono font-bold tabular-nums mt-0.5">
+              {rp(recap.closingBalancePeriod)}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -573,7 +721,7 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
                         className="mt-0.5 w-full px-1.5 py-0.5 border border-slate-300 rounded font-mono font-bold bg-white"
                       />
                     ) : (
-                      <p className="font-mono font-extrabold text-slate-900 tabular-nums mt-0.5">{rp(activeCash.actual)}</p>
+                      <p className="font-mono font-extrabold text-slate-900 tabular-nums mt-0.5">{rp(activeCash.actualPhysical)}</p>
                     )}
                   </div>
                   <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70">
@@ -586,6 +734,16 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
                     <p className="text-[10px] font-semibold text-slate-500 uppercase">Petugas</p>
                     <p className="font-semibold text-slate-900 mt-0.5 truncate">{displayReport.petugas || '-'}</p>
                   </div>
+                </div>
+
+                {/* Read-only Buku Kas summary */}
+                <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 text-[11px] flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
+                  <span className="font-sans font-bold text-slate-700">Buku Kas:</span>
+                  <span>Awal: <strong>{rp(activeCash.openingBalance)}</strong></span>
+                  <span className="text-emerald-700">Masuk: <strong>{rp(activeCash.totalDebit)}</strong></span>
+                  <span className="text-red-700">Keluar: <strong>{rp(activeCash.totalCredit)}</strong></span>
+                  <span>Setor Owner: <strong>{rp(activeCash.totalOwnerDeposit)}</strong></span>
+                  <span>Saldo Sistem: <strong>{rp(activeCash.expectedClosing)}</strong></span>
                 </div>
 
                 {isUnlocked && editDraft && (

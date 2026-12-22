@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import ExcelJS from 'exceljs';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import {
   AppSettings,
   DailyState,
@@ -10,7 +11,7 @@ import {
 } from '../types';
 import {
   cleanAscii,
-  computeCashReconciliation,
+  computeCashLedger,
   computeSummary,
   formatIndoDate,
   formatPaymentSummary,
@@ -18,6 +19,8 @@ import {
   recalcTransaction,
   rp,
 } from './operations';
+
+export const MORNING_PROOF_PREFIX = 'BIG-MAHJONG-MORNING-PROOF:';
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = (hex || '#7F1D1D').replace('#', '');
@@ -38,11 +41,13 @@ function hexToArgb(hex: string): string {
 }
 
 function safeSlug(name: string): string {
-  return (name || 'OUTLET')
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 24) || 'OUTLET';
+  return (
+    (name || 'OUTLET')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 24) || 'OUTLET'
+  );
 }
 
 function getMarginMm(preset: PrintConfig['margins']): number {
@@ -145,6 +150,29 @@ function drawPdfHeader(
   return 32;
 }
 
+/**
+ * Stamps clean, non-overlapping footers with an opaque light strip so previous text
+ * or table edges never collide with "Halaman X / Y".
+ */
+function applyCleanJsPdfFooters(doc: jsPDF, leftText: string, margin: number) {
+  const pageCount = doc.getNumberOfPages();
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  for (let p = 1; p <= pageCount; p++) {
+    doc.setPage(p);
+    doc.setFillColor(255, 255, 255);
+    doc.rect(0, pageH - 9, pageW, 9, 'F');
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.2);
+    doc.line(margin, pageH - 8.5, pageW - margin, pageH - 8.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100, 116, 139);
+    doc.text(cleanAscii(leftText), margin, pageH - 4);
+    doc.text(`Halaman ${p} / ${pageCount}`, pageW - margin, pageH - 4, { align: 'right' });
+  }
+}
+
 export function generatePdfBlob(
   state: DailyState,
   settings: AppSettings,
@@ -162,8 +190,9 @@ export function generatePdfBlob(
   const pageH = doc.internal.pageSize.getHeight();
   const margin = getMarginMm(printConfig.margins);
   const usableW = pageW - margin * 2;
+  const bottomSafe = 12; // reserve clear space above footer strip
   const sum = computeSummary(state.transactions);
-  const rekon = computeCashReconciliation(state.cash, state.transactions);
+  const ledger = computeCashLedger(state.cash, state.transactions, state.cashEntries || [], state.petugas);
 
   let y = margin;
   if (printConfig.showHeader) {
@@ -172,7 +201,7 @@ export function generatePdfBlob(
       branding,
       formatIndoDate(state.date),
       `Petugas: ${state.petugas || '-'}  |  Admin: ${state.admin || '-'}`,
-      'LAPORAN OPERASIONAL, ABSENSI, CHECKLIST & PENUTUPAN OMZET HARIAN',
+      'LAPORAN OPERASIONAL, BUKU KAS & PENUTUPAN OMZET HARIAN',
       margin,
       pageW,
     );
@@ -193,15 +222,28 @@ export function generatePdfBlob(
 
   const getLastY = () => (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y;
 
-  if (printConfig.showSummary) {
+  // Dynamic sequential section numbering so hiding sections never skips numbers
+  let secNo = 1;
+  const ensureHeadingSpace = (minSpaceMm = 48) => {
+    if (y > pageH - minSpaceMm) {
+      doc.addPage();
+      y = margin;
+    }
+  };
+  const drawSectionHeading = (label: string) => {
+    ensureHeadingSpace(48);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
     doc.setFontSize(9.5);
-    doc.text('1. RINGKASAN OMZET HARIAN', margin, y);
+    doc.text(`${secNo++}. ${cleanAscii(label)}`, margin, y);
+  };
+
+  if (printConfig.showSummary) {
+    drawSectionHeading('RINGKASAN OMZET HARIAN');
 
     autoTable(doc, {
       startY: y + 2,
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, bottom: bottomSafe },
       theme: 'grid',
       headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 8.2, halign: 'center' },
       bodyStyles: { fontSize: 8.6, halign: 'center', fontStyle: 'bold', textColor: [15, 23, 42] },
@@ -217,33 +259,27 @@ export function generatePdfBlob(
     });
 
     y = getLastY() + 3.5;
-    const paySummary = Object.entries(sum.byPay)
-      .map(([k, v]) => `${k}: ${rp(v)}`)
-      .join('   |   ') || 'Belum ada transaksi';
+    const paySummary =
+      Object.entries(sum.byPay)
+        .map(([k, v]) => `${k}: ${rp(v)}`)
+        .join('   |   ') || 'Belum ada transaksi';
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(51, 65, 85);
     doc.setFontSize(7.8);
     doc.text(`Rekap Metode Bayar: ${cleanAscii(paySummary)}`, margin, y);
-    y += 6;
+    y += 6.5;
   }
 
   if (printConfig.showTransactions) {
-    if (y > pageH - 42) {
-      doc.addPage();
-      y = margin;
-    }
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-    doc.setFontSize(9.5);
-    doc.text('2. DETAIL TRANSAKSI PELANGGAN (LEMBAR KERJA)', margin, y);
+    drawSectionHeading('DETAIL TRANSAKSI PELANGGAN (LEMBAR KERJA)');
 
     autoTable(doc, {
       startY: y + 2,
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, bottom: bottomSafe },
       theme: 'striped',
       headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7.4 },
-      bodyStyles: { fontSize: 7.2, textColor: [30, 41, 59] },
-      footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 7.4 },
+      bodyStyles: { fontSize: 7.1, textColor: [30, 41, 59] },
+      footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold', fontSize: 7.3 },
       columnStyles: {
         0: { halign: 'center', cellWidth: 7 },
         1: { halign: 'center', cellWidth: 11 },
@@ -275,7 +311,7 @@ export function generatePdfBlob(
         ? [['', '', 'TOTAL KESELURUHAN', '', String(sum.totalHours), rp(sum.totalGame), '', rp(sum.totalFnb), rp(sum.grandTotal), '', '']]
         : undefined,
     });
-    y = getLastY() + 6;
+    y = getLastY() + 6.5;
   }
 
   if (printConfig.showFnbDetail) {
@@ -288,21 +324,14 @@ export function generatePdfBlob(
     });
 
     if (fnbRows.length) {
-      if (y > pageH - 40) {
-        doc.addPage();
-        y = margin;
-      }
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-      doc.setFontSize(9.5);
-      doc.text('3. RINCIAN PENJUALAN MAKANAN & MINUMAN (F&B)', margin, y);
+      drawSectionHeading('RINCIAN PENJUALAN MAKANAN & MINUMAN (F&B)');
 
       autoTable(doc, {
         startY: y + 2,
-        margin: { left: margin, right: margin },
+        margin: { left: margin, right: margin, bottom: bottomSafe },
         theme: 'grid',
         headStyles: { fillColor: [180, 83, 9], textColor: 255, fontSize: 7.6 },
-        bodyStyles: { fontSize: 7.5 },
+        bodyStyles: { fontSize: 7.4 },
         columnStyles: {
           0: { halign: 'center', cellWidth: 10 },
           3: { halign: 'center', cellWidth: 14 },
@@ -312,64 +341,80 @@ export function generatePdfBlob(
         head: [['No', 'Pelanggan', 'Item F&B', 'Qty', 'Harga Satuan', 'Total']],
         body: fnbRows,
       });
-      y = getLastY() + 6;
+      y = getLastY() + 6.5;
     }
   }
 
   if (printConfig.showCashReconciliation) {
-    if (y > pageH - 35) {
-      doc.addPage();
-      y = margin;
-    }
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-    doc.setFontSize(9.5);
-    doc.text('4. REKONSILIASI KAS LACI (CLOSING)', margin, y);
+    drawSectionHeading('DATA LAPORAN UANG KAS (BUKU KAS) & REKONSILIASI');
 
     autoTable(doc, {
       startY: y + 2,
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, bottom: bottomSafe },
       theme: 'grid',
-      headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 7.8, halign: 'center' },
-      bodyStyles: { fontSize: 8.2, halign: 'center' },
-      head: [['Modal Awal', 'Cash Masuk', 'Pengeluaran', 'Kas Seharusnya', 'Uang Fisik Laci', 'Selisih / Status']],
+      headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 7.6, halign: 'center' },
+      bodyStyles: { fontSize: 7.9, halign: 'center', fontStyle: 'bold' },
+      head: [['Saldo Awal', 'Total Masuk', 'Total Keluar', 'Setoran Owner', 'Saldo Akhir Sistem', 'Fisik Laci', 'Selisih / Status']],
       body: [[
-        rp(rekon.modal),
-        rp(rekon.cashIn),
-        rp(rekon.expense),
-        rp(rekon.expected),
-        rp(rekon.actual),
-        `${rp(rekon.diff)} (${rekon.status})`,
+        rp(ledger.openingBalance),
+        rp(ledger.totalDebit),
+        rp(ledger.totalCredit),
+        rp(ledger.totalOwnerDeposit),
+        rp(ledger.expectedClosing),
+        rp(ledger.actualPhysical),
+        `${rp(ledger.diff)} (${ledger.status})`,
       ]],
     });
     y = getLastY() + 3;
-    if (state.cash.note) {
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin, bottom: bottomSafe },
+      theme: 'striped',
+      headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7.3 },
+      bodyStyles: { fontSize: 7.1 },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 8 },
+        1: { halign: 'center', cellWidth: 16 },
+        4: { halign: 'right' },
+        5: { halign: 'right' },
+        6: { halign: 'right', fontStyle: 'bold' },
+      },
+      head: [['No', 'Jam', 'Uraian / Keterangan', 'Kategori', 'Masuk (Debit)', 'Keluar (Kredit)', 'Saldo Berjalan', 'Petugas']],
+      body: ledger.rows.map((row, idx) => [
+        idx + 1,
+        cleanAscii(row.time),
+        cleanAscii(row.description),
+        cleanAscii(row.category),
+        row.debit > 0 ? rp(row.debit) : '-',
+        row.credit > 0 ? rp(row.credit) : '-',
+        rp(row.runningBalance),
+        cleanAscii(row.staff || '-'),
+      ]),
+    });
+    y = getLastY() + 3;
+
+    const noteLine = [state.cash.openingBalanceNote, state.cash.note].filter(Boolean).join(' | ');
+    if (noteLine) {
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(71, 85, 105);
-      doc.setFontSize(7.6);
-      doc.text(`Catatan Kas: ${cleanAscii(state.cash.note)}`, margin, y + 1);
+      doc.setFontSize(7.5);
+      doc.text(`Catatan Kas: ${cleanAscii(noteLine)}`, margin, y + 1);
       y += 5;
     } else {
-      y += 3;
+      y += 3.5;
     }
   }
 
   if (printConfig.showAttendanceChecklist) {
-    if (y > pageH - 45) {
-      doc.addPage();
-      y = margin;
-    }
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-    doc.setFontSize(9.5);
-    doc.text('5. ABSENSI KARYAWAN & CHECKLIST SOP', margin, y);
+    drawSectionHeading('ABSENSI KARYAWAN & CHECKLIST SOP');
 
     autoTable(doc, {
       startY: y + 2,
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, bottom: bottomSafe },
       theme: 'grid',
       headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7.8 },
-      bodyStyles: { fontSize: 7.6 },
+      bodyStyles: { fontSize: 7.5 },
       head: [['Nama Karyawan', 'Peran', 'Shift', 'Masuk', 'Pulang', 'Status']],
       body: state.attendance.length
         ? state.attendance.map((a) => [cleanAscii(a.name), cleanAscii(a.role), cleanAscii(a.shift), a.checkIn, a.checkOut, a.status])
@@ -386,25 +431,18 @@ export function generatePdfBlob(
 
     autoTable(doc, {
       startY: y,
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, bottom: bottomSafe },
       theme: 'striped',
       headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 7.8 },
-      bodyStyles: { fontSize: 7.5 },
+      bodyStyles: { fontSize: 7.4 },
       head: [['Sesi', 'Item Checklist Operasional', 'Status']],
       body: chkRows.length ? chkRows : [['-', 'Tidak ada checklist', '-']],
     });
-    y = getLastY() + 6;
+    y = getLastY() + 6.5;
   }
 
   if (printConfig.showPhotos && state.photos.length) {
-    if (y > pageH - 60) {
-      doc.addPage();
-      y = margin;
-    }
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
-    doc.setFontSize(9.5);
-    doc.text('6. DOKUMENTASI FOTO', margin, y);
+    drawSectionHeading('DOKUMENTASI FOTO');
     y += 4;
 
     const cols = printConfig.orientation === 'landscape' ? 3 : 2;
@@ -422,7 +460,7 @@ export function generatePdfBlob(
         }
       });
       const rowH = Math.max(...heights);
-      if (y + rowH + 10 > pageH - margin) {
+      if (y + rowH + 12 > pageH - bottomSafe) {
         doc.addPage();
         y = margin;
       }
@@ -444,17 +482,14 @@ export function generatePdfBlob(
   }
 
   if (state.auditLog && state.auditLog.length > 0) {
-    if (y > pageH - 28) {
-      doc.addPage();
-      y = margin;
-    }
+    ensureHeadingSpace(34);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(100, 116, 139);
     doc.setFontSize(8.5);
     doc.text('RIWAYAT KOREKSI AUDIT (OWNER)', margin, y);
     autoTable(doc, {
       startY: y + 2,
-      margin: { left: margin, right: margin },
+      margin: { left: margin, right: margin, bottom: bottomSafe },
       theme: 'plain',
       styles: { fontSize: 7.2, textColor: [71, 85, 105] },
       head: [['Waktu', 'Oleh', 'Catatan Koreksi']],
@@ -464,11 +499,11 @@ export function generatePdfBlob(
   }
 
   if (printConfig.showSignatures) {
-    if (y > pageH - 34) {
+    if (y > pageH - 40) {
       doc.addPage();
       y = margin;
     }
-    const sigY = Math.max(y + 6, pageH - margin - 26);
+    const sigY = Math.max(y + 6, pageH - bottomSafe - 24);
     const colW = usableW / 3;
     doc.setTextColor(51, 65, 85);
     doc.setFont('helvetica', 'normal');
@@ -478,7 +513,7 @@ export function generatePdfBlob(
         const cx = margin + colW * idx + colW / 2;
         doc.text(label, cx, sigY, { align: 'center' });
         doc.setDrawColor(148, 163, 184);
-        doc.line(cx - 24, sigY + 15, cx + 24, sigY + 15);
+        doc.line(cx - 24, sigY + 14, cx + 24, sigY + 14);
         const name =
           idx === 0
             ? cleanAscii(state.petugas || '........................')
@@ -486,23 +521,275 @@ export function generatePdfBlob(
               ? cleanAscii(state.admin || '........................')
               : '........................';
         doc.setFontSize(7.5);
-        doc.text(name, cx, sigY + 19.5, { align: 'center' });
+        doc.text(name, cx, sigY + 18.5, { align: 'center' });
         doc.setFontSize(8);
       },
     );
   }
 
-  const pageCount = doc.getNumberOfPages();
-  for (let p = 1; p <= pageCount; p++) {
-    doc.setPage(p);
-    doc.setFontSize(7);
-    doc.setTextColor(148, 163, 184);
-    doc.text(cleanAscii(printConfig.footerNote || ''), margin, pageH - 4.5);
-    doc.text(`Halaman ${p} / ${pageCount}`, pageW - margin, pageH - 4.5, { align: 'right' });
-  }
-
+  applyCleanJsPdfFooters(doc, printConfig.footerNote || `${branding.outletName} · ${state.date}`, margin);
   const filename = `${safeSlug(branding.outletName)}-Laporan-${state.date}.pdf`;
   return { blob: doc.output('blob'), filename };
+}
+
+/**
+ * STAGE 1 PDF: Absen Pagi & Bukti Hadir with embedded verification token.
+ */
+export function generateMorningProofPdfBlob(
+  state: DailyState,
+  settings: AppSettings,
+): { blob: Blob; filename: string; token: string } {
+  const branding = settings.branding;
+  const primaryRgb = hexToRgb(branding.primaryHex);
+  const token = `${MORNING_PROOF_PREFIX}${state.date}`;
+
+  const doc = new jsPDF({
+    unit: 'mm',
+    format: 'a4',
+    orientation: 'portrait',
+  });
+  doc.setProperties({
+    title: `${branding.outletName} - Bukti Absen Pagi ${state.date}`,
+    subject: token,
+    keywords: `BIG-MAHJONG-MORNING-PROOF ${state.date}`,
+    author: state.petugas || branding.outletName,
+    creator: `${branding.outletName} Operasional v5`,
+  });
+
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 12;
+  const usableW = pageW - margin * 2;
+  const bottomSafe = 12;
+  const getLastY = () => (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 34;
+
+  let y = drawPdfHeader(
+    doc,
+    branding,
+    formatIndoDate(state.date),
+    `Tahap 1: Bukti Hadir & Buka Toko`,
+    'BUKTI ABSEN PAGI & KESIAPAN OPERASIONAL (WAJIB UNTUK PENUTUPAN)',
+    margin,
+    pageW,
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(51, 65, 85);
+  doc.text(`Petugas Bertugas: ${cleanAscii(state.petugas || '-')}   |   Admin: ${cleanAscii(state.admin || '-')}`, margin, y);
+  y += 4.5;
+  doc.text(`Koordinat GPS   : ${cleanAscii(state.geo || 'Belum direkam')}`, margin, y);
+  y += 4.5;
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(7.2);
+  doc.setTextColor(100, 116, 139);
+  doc.text(`Kode Verifikasi : ${token}`, margin, y);
+  y += 7;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+  doc.text('1. DAFTAR ABSENSI MASUK KARYAWAN', margin, y);
+
+  autoTable(doc, {
+    startY: y + 2,
+    margin: { left: margin, right: margin, bottom: bottomSafe },
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 8 },
+    head: [['No', 'Nama Karyawan', 'Peran', 'Shift', 'Masuk', 'Status']],
+    body: state.attendance.length
+      ? state.attendance.map((a, idx) => [idx + 1, cleanAscii(a.name), cleanAscii(a.role), cleanAscii(a.shift), a.checkIn, a.status])
+      : [['-', 'Belum ada karyawan tercatat', '-', '-', '-', '-']],
+  });
+  y = getLastY() + 7;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+  doc.text('2. CHECKLIST BUKA TOKO', margin, y);
+
+  const openChecks = (settings.tasks.Buka || []).map((t, i) => [
+    i + 1,
+    cleanAscii(t),
+    state.checks.Buka?.[t] ? 'SELESAI' : 'BELUM',
+  ]);
+  autoTable(doc, {
+    startY: y + 2,
+    margin: { left: margin, right: margin, bottom: bottomSafe },
+    theme: 'striped',
+    headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 8 },
+    head: [['No', 'Item Checklist Buka', 'Status']],
+    body: openChecks.length ? openChecks : [['-', 'Tidak ada checklist buka', '-']],
+  });
+  y = getLastY() + 7;
+
+  const morningPhotos = state.photos.filter(
+    (p) => /absen|buka|pagi/i.test(p.cat),
+  );
+  const shownPhotos = morningPhotos.length > 0 ? morningPhotos : state.photos.slice(0, 4);
+
+  if (shownPhotos.length) {
+    if (y > pageH - 65) {
+      doc.addPage();
+      y = margin;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+    doc.text('3. DOKUMENTASI FOTO ABSENSI / BUKA TOKO', margin, y);
+    y += 4;
+
+    const cols = 2;
+    const gap = 5;
+    const colW = (usableW - gap) / cols;
+    for (let i = 0; i < shownPhotos.length; i += cols) {
+      const chunk = shownPhotos.slice(i, i + cols);
+      const heights = chunk.map((p) => {
+        try {
+          const props = doc.getImageProperties(p.data);
+          return Math.min(62, (colW * props.height) / props.width);
+        } catch {
+          return 45;
+        }
+      });
+      const rowH = Math.max(...heights);
+      if (y + rowH + 12 > pageH - bottomSafe) {
+        doc.addPage();
+        y = margin;
+      }
+      chunk.forEach((p, cIdx) => {
+        const x = margin + cIdx * (colW + gap);
+        const h = heights[cIdx];
+        try {
+          doc.addImage(p.data, 'JPEG', x, y, colW, h, undefined, 'FAST');
+        } catch {
+          // ignore
+        }
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(71, 85, 105);
+        doc.setFontSize(7.4);
+        doc.text(cleanAscii(`${i + cIdx + 1}. ${p.cat} (${p.time})`), x, y + h + 3.5);
+      });
+      y += rowH + 9;
+    }
+  }
+
+  applyCleanJsPdfFooters(doc, `Bukti Absen Pagi · ${token}`, margin);
+  const filename = `${safeSlug(branding.outletName)}-Absen-Pagi-${state.date}.pdf`;
+  return { blob: doc.output('blob'), filename, token };
+}
+
+/**
+ * STAGE 2 PDF: Inspects uploaded Morning Proof PDF via pdf-lib, verifies token & date,
+ * merges Closing Report PDF + Morning Proof pages, and stamps unified footers.
+ */
+export async function verifyAndMergeTwoStagePdf(
+  closingBlob: Blob,
+  morningPdfBytes: ArrayBuffer | null,
+  expectedDate: string,
+  outletName: string,
+  allowOverride = false,
+): Promise<{
+  blob: Blob;
+  filename: string;
+  verified: boolean;
+  pageCount: number;
+  message: string;
+}> {
+  const closingBytes = await closingBlob.arrayBuffer();
+  const mergedDoc = await PDFDocument.create();
+  const closingDoc = await PDFDocument.load(closingBytes);
+  const closingPages = await mergedDoc.copyPages(closingDoc, closingDoc.getPageIndices());
+  closingPages.forEach((p) => mergedDoc.addPage(p));
+
+  let verified = false;
+  let message = '';
+
+  if (morningPdfBytes) {
+    const morningDoc = await PDFDocument.load(morningPdfBytes, { ignoreEncryption: true });
+    const subject = morningDoc.getSubject() || '';
+    const keywords = (morningDoc.getKeywords() || '').toString();
+    const expectedToken = `${MORNING_PROOF_PREFIX}${expectedDate}`;
+    const hasPrefix =
+      subject.includes(MORNING_PROOF_PREFIX) || keywords.includes('BIG-MAHJONG-MORNING-PROOF');
+    const dateMatch = subject.includes(expectedToken) || keywords.includes(expectedDate);
+
+    if (!hasPrefix) {
+      if (!allowOverride) {
+        throw new Error(
+          'File PDF yang diunggah bukan PDF Bukti Absen Pagi yang valid (token tidak ditemukan). Gunakan Override PIN Admin jika darurat.',
+        );
+      }
+      message = 'Digabung dengan Override PIN Admin (token bukti pagi tidak ditemukan).';
+    } else if (!dateMatch) {
+      if (!allowOverride) {
+        throw new Error(
+          `Tanggal PDF Bukti Absen Pagi tidak cocok dengan tanggal laporan (${expectedDate}).`,
+        );
+      }
+      message = `Digabung dengan Override PIN Admin (tanggal berbeda dari ${expectedDate}).`;
+    } else {
+      verified = true;
+      message = `Terverifikasi: Bukti Absen Pagi (${expectedDate}) berhasil digabungkan.`;
+    }
+
+    const morningPages = await mergedDoc.copyPages(morningDoc, morningDoc.getPageIndices());
+    morningPages.forEach((p) => mergedDoc.addPage(p));
+  } else if (allowOverride) {
+    message = 'Dicetak tanpa file Bukti Absen Pagi (Override PIN Admin tercatat).';
+  } else {
+    throw new Error('Unggah PDF Bukti Absen Pagi terlebih dahulu atau gunakan Override PIN Admin.');
+  }
+
+  // Stamp clean unified page numbers across ALL merged pages on an opaque white strip
+  const font = await mergedDoc.embedFont(StandardFonts.Helvetica);
+  const pages = mergedDoc.getPages();
+  const totalPages = pages.length;
+  const labelLeft = cleanAscii(
+    verified
+      ? `${outletName} · Laporan Lengkap 2-Tahap (${expectedDate}) · Terverifikasi`
+      : `${outletName} · Laporan Lengkap (${expectedDate}) · Override Admin`,
+  );
+
+  pages.forEach((page, idx) => {
+    const { width } = page.getSize();
+    page.drawRectangle({
+      x: 0,
+      y: 0,
+      width,
+      height: 20,
+      color: rgb(1, 1, 1),
+    });
+    page.drawLine({
+      start: { x: 24, y: 20 },
+      end: { x: width - 24, y: 20 },
+      thickness: 0.5,
+      color: rgb(0.88, 0.91, 0.94),
+    });
+    page.drawText(labelLeft, {
+      x: 24,
+      y: 7,
+      size: 6.8,
+      font,
+      color: rgb(0.39, 0.45, 0.55),
+    });
+    const rightLabel = `Halaman ${idx + 1} / ${totalPages}`;
+    const rightWidth = font.widthOfTextAtSize(rightLabel, 6.8);
+    page.drawText(rightLabel, {
+      x: width - 24 - rightWidth,
+      y: 7,
+      size: 6.8,
+      font,
+      color: rgb(0.39, 0.45, 0.55),
+    });
+  });
+
+  const outBytes = await mergedDoc.save();
+  const blob = new Blob([new Uint8Array(outBytes)], { type: 'application/pdf' });
+  const filename = `${safeSlug(outletName)}-Laporan-Lengkap-${expectedDate}.pdf`;
+  return { blob, filename, verified, pageCount: totalPages, message };
 }
 
 export function generateRecapPdfBlob(
@@ -518,8 +805,8 @@ export function generateRecapPdfBlob(
   });
 
   const pageW = doc.internal.pageSize.getWidth();
-  const pageH = doc.internal.pageSize.getHeight();
   const margin = getMarginMm(printConfig.margins);
+  const bottomSafe = 12;
   const getLastY = () => (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 32;
 
   let y = drawPdfHeader(
@@ -527,7 +814,7 @@ export function generateRecapPdfBlob(
     branding,
     `${recap.startDate} s/d ${recap.endDate}`,
     `Total ${recap.dayCount} hari tercatat  |  Dicetak otomatis`,
-    'RINGKASAN EKSEKUTIF REKAP MINGGUAN / BULANAN',
+    'RINGKASAN EKSEKUTIF REKAP & ARSIP MULTI-PERIODE',
     margin,
     pageW,
   );
@@ -539,10 +826,10 @@ export function generateRecapPdfBlob(
 
   autoTable(doc, {
     startY: y + 2,
-    margin: { left: margin, right: margin },
+    margin: { left: margin, right: margin, bottom: bottomSafe },
     theme: 'grid',
-    headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 8.2, halign: 'center' },
-    bodyStyles: { fontSize: 8.6, halign: 'center', fontStyle: 'bold', textColor: [15, 23, 42] },
+    headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 8.1, halign: 'center' },
+    bodyStyles: { fontSize: 8.5, halign: 'center', fontStyle: 'bold', textColor: [15, 23, 42] },
     head: [['Total Hari', 'Pelanggan', 'Total Jam Main', 'Omzet Game', 'Omzet F&B', 'GRAND TOTAL', 'Rata-rata / Hari', 'Total Selisih Kas']],
     body: [[
       String(recap.dayCount),
@@ -560,12 +847,34 @@ export function generateRecapPdfBlob(
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
   doc.setFontSize(9.5);
-  doc.text('2. DISTRIBUSI METODE PEMBAYARAN', margin, y);
+  doc.text('2. REKAP LAPORAN UANG KAS PERIODE', margin, y);
+
+  autoTable(doc, {
+    startY: y + 2,
+    margin: { left: margin, right: margin, bottom: bottomSafe },
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8, halign: 'center' },
+    bodyStyles: { fontSize: 8.4, halign: 'center', fontStyle: 'bold' },
+    head: [['Saldo Awal Periode', 'Total Uang Masuk (Debit)', 'Total Uang Keluar (Kredit)', 'Total Setoran Owner/Bank', 'Saldo Akhir Periode']],
+    body: [[
+      rp(recap.openingBalancePeriod),
+      rp(recap.totalCashDebit),
+      rp(recap.totalCashCredit),
+      rp(recap.totalOwnerDeposit),
+      rp(recap.closingBalancePeriod),
+    ]],
+  });
+
+  y = getLastY() + 6;
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
+  doc.setFontSize(9.5);
+  doc.text('3. DISTRIBUSI METODE PEMBAYARAN', margin, y);
 
   const payEntries = Object.entries(recap.byPay);
   autoTable(doc, {
     startY: y + 2,
-    margin: { left: margin, right: margin },
+    margin: { left: margin, right: margin, bottom: bottomSafe },
     theme: 'striped',
     headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 8 },
     bodyStyles: { fontSize: 8 },
@@ -584,14 +893,14 @@ export function generateRecapPdfBlob(
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2]);
   doc.setFontSize(9.5);
-  doc.text('3. RINCIAN HARIAN', margin, y);
+  doc.text('4. RINCIAN HARIAN & KAS', margin, y);
 
   autoTable(doc, {
     startY: y + 2,
-    margin: { left: margin, right: margin },
+    margin: { left: margin, right: margin, bottom: bottomSafe },
     theme: 'grid',
-    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7.8, halign: 'center' },
-    bodyStyles: { fontSize: 7.6 },
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontSize: 7.4, halign: 'center' },
+    bodyStyles: { fontSize: 7.3 },
     columnStyles: {
       1: { halign: 'center' },
       2: { halign: 'center' },
@@ -601,8 +910,9 @@ export function generateRecapPdfBlob(
       6: { halign: 'right' },
       7: { halign: 'right' },
       8: { halign: 'right' },
+      9: { halign: 'right' },
     },
-    head: [['Tanggal', 'Tamu', 'Jam', 'Omzet Game', 'Omzet F&B', 'Grand Total', 'Cash Masuk', 'Pengeluaran', 'Selisih Kas', 'Petugas']],
+    head: [['Tanggal', 'Tamu', 'Jam', 'Game', 'F&B', 'Grand Total', 'Cash Masuk', 'Keluar', 'Setor Owner', 'Selisih Kas', 'Petugas']],
     body: recap.dailyRows.length
       ? recap.dailyRows.map((d) => [
           d.date,
@@ -613,21 +923,14 @@ export function generateRecapPdfBlob(
           rp(d.total),
           rp(d.cashIn),
           rp(d.expense),
+          rp(d.ownerDeposit),
           rp(d.cashDiff),
           cleanAscii(d.petugas || '-'),
         ])
-      : [['-', '-', '-', '-', '-', '-', '-', '-', '-', '-']],
+      : [['-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-']],
   });
 
-  const pageCount = doc.getNumberOfPages();
-  for (let p = 1; p <= pageCount; p++) {
-    doc.setPage(p);
-    doc.setFontSize(7);
-    doc.setTextColor(148, 163, 184);
-    doc.text(cleanAscii(`${branding.outletName} · Rekap Periode ${recap.startDate} s/d ${recap.endDate}`), margin, pageH - 4.5);
-    doc.text(`Halaman ${p} / ${pageCount}`, pageW - margin, pageH - 4.5, { align: 'right' });
-  }
-
+  applyCleanJsPdfFooters(doc, `${branding.outletName} · Rekap Periode ${recap.startDate} s/d ${recap.endDate}`, margin);
   const filename = `${safeSlug(branding.outletName)}-Rekap-${recap.startDate}_sd_${recap.endDate}.pdf`;
   return { blob: doc.output('blob'), filename };
 }
@@ -642,11 +945,11 @@ export async function exportStyledExcel(
   const softArgb = hexToArgb(branding.softHex);
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = `${branding.outletName} Operasional`;
+  wb.creator = `${branding.outletName} Operasional v5`;
   wb.created = new Date();
 
   const sum = computeSummary(state.transactions);
-  const rekon = computeCashReconciliation(state.cash, state.transactions);
+  const ledger = computeCashLedger(state.cash, state.transactions, state.cashEntries || [], state.petugas);
 
   const pageSetup: Partial<ExcelJS.PageSetup> = {
     paperSize: getExcelPaperSize(printConfig.paperSize),
@@ -664,16 +967,19 @@ export async function exportStyledExcel(
     right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
   };
 
-  // --- SHEET 1: RINGKASAN HARIAN ---
+  const lastTxRow = Math.max(2, state.transactions.length + 1);
+  const lastLedgerRow = Math.max(2, ledger.rows.length + 1);
+
+  // --- SHEET 1: RINGKASAN HARIAN (Dynamic Formulas: COUNTA, SUM, SUMIF, IF) ---
   const ws1 = wb.addWorksheet('Ringkasan_Harian', {
     pageSetup,
     views: [{ showGridLines: true }],
   });
-  ws1.columns = [{ width: 34 }, { width: 28 }, { width: 20 }];
+  ws1.columns = [{ width: 36 }, { width: 26 }, { width: 20 }];
 
   ws1.mergeCells('A1:C1');
   const titleCell = ws1.getCell('A1');
-  titleCell.value = `${branding.outletName.toUpperCase()} — LAPORAN OPERASIONAL & OMZET HARIAN`;
+  titleCell.value = `${branding.outletName.toUpperCase()} — LAPORAN OPERASIONAL & BUKU KAS HARIAN`;
   titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
   titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: brandArgb } };
   titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -704,23 +1010,34 @@ export async function exportStyledExcel(
     r.height = 22;
   };
 
-  addSectionHeader(7, 'RINGKASAN OMZET', 'NILAI');
-  const lastTxRow = Math.max(2, state.transactions.length + 1);
+  addSectionHeader(7, 'RINGKASAN OMZET (RUMUS DINAMIS)', 'NILAI');
   const kpis: Array<[string, ExcelJS.CellValue, string]> = [
-    ['Total Pelanggan', sum.totalCust, '#,##0'],
+    [
+      'Total Pelanggan',
+      state.transactions.length
+        ? { formula: `COUNTA(Detail_Transaksi!C2:C${lastTxRow})`, result: sum.totalCust }
+        : 0,
+      '#,##0',
+    ],
     [
       'Total Jam Bermain',
-      state.transactions.length ? { formula: `SUM(Detail_Transaksi!E2:E${lastTxRow})`, result: sum.totalHours } : 0,
+      state.transactions.length
+        ? { formula: `SUM(Detail_Transaksi!E2:E${lastTxRow})`, result: sum.totalHours }
+        : 0,
       '0.0',
     ],
     [
       'Total Omzet Permainan (Rp)',
-      state.transactions.length ? { formula: `SUM(Detail_Transaksi!F2:F${lastTxRow})`, result: sum.totalGame } : 0,
+      state.transactions.length
+        ? { formula: `SUM(Detail_Transaksi!F2:F${lastTxRow})`, result: sum.totalGame }
+        : 0,
       '"Rp"#,##0',
     ],
     [
       'Total Penjualan F&B (Rp)',
-      state.transactions.length ? { formula: `SUM(Detail_Transaksi!H2:H${lastTxRow})`, result: sum.totalFnb } : 0,
+      state.transactions.length
+        ? { formula: `SUM(Detail_Transaksi!H2:H${lastTxRow})`, result: sum.totalFnb }
+        : 0,
       '"Rp"#,##0',
     ],
     [
@@ -745,36 +1062,56 @@ export async function exportStyledExcel(
   });
 
   let rowPtr = 14;
-  addSectionHeader(rowPtr++, 'REKAP METODE PEMBAYARAN', 'NOMINAL (Rp)');
+  addSectionHeader(rowPtr++, 'REKAP METODE PEMBAYARAN (SUMIF)', 'NOMINAL (Rp)');
   const payEntries = Object.entries(sum.byPay);
   if (payEntries.length === 0) {
     ws1.getRow(rowPtr++).values = ['Belum ada transaksi', 0];
   } else {
     payEntries.forEach(([method, amount]) => {
-      const r = ws1.getRow(rowPtr++);
+      const r = ws1.getRow(rowPtr);
       r.getCell(1).value = method;
-      r.getCell(2).value = amount;
+      r.getCell(2).value = {
+        formula: `SUMIF(Detail_Transaksi!J2:J${lastTxRow},"*"&A${rowPtr}&"*",Detail_Transaksi!I2:I${lastTxRow})`,
+        result: amount,
+      };
       r.getCell(2).numFmt = '"Rp"#,##0';
       r.eachCell((c) => (c.border = borderThin));
+      rowPtr++;
     });
   }
 
   rowPtr += 1;
-  addSectionHeader(rowPtr++, 'REKONSILIASI KAS LACI', 'NOMINAL (Rp)');
+  addSectionHeader(rowPtr++, 'REKONSILIASI BUKU KAS (LIVE FORMULA)', 'NOMINAL (Rp)');
   const modalRow = rowPtr;
   const cashRows: Array<[string, ExcelJS.CellValue, string]> = [
-    ['Modal Awal / Petty Cash', rekon.modal, '"Rp"#,##0'],
-    ['Pemasukan Tunai (Cash)', rekon.cashIn, '"Rp"#,##0'],
-    ['Pengeluaran Kas Operasional', rekon.expense, '"Rp"#,##0'],
+    ['Saldo Awal Kas', ledger.openingBalance, '"Rp"#,##0'],
     [
-      'Kas Seharusnya di Laci',
-      { formula: `B${modalRow}+B${modalRow + 1}-B${modalRow + 2}`, result: rekon.expected },
+      'Total Uang Masuk / Debit (Buku Kas)',
+      { formula: `SUM(Buku_Kas!E2:E${lastLedgerRow})`, result: ledger.totalDebit },
       '"Rp"#,##0',
     ],
-    ['Uang Fisik Dihitung', rekon.actual, '"Rp"#,##0'],
+    [
+      'Total Uang Keluar / Kredit (Buku Kas)',
+      { formula: `SUM(Buku_Kas!F2:F${lastLedgerRow})`, result: ledger.totalCredit },
+      '"Rp"#,##0',
+    ],
+    [
+      'Setoran ke Owner / Bank (SUMIF)',
+      {
+        formula: `SUMIF(Buku_Kas!D2:D${lastLedgerRow},"Setoran ke Owner/Bank",Buku_Kas!F2:F${lastLedgerRow})`,
+        result: ledger.totalOwnerDeposit,
+      },
+      '"Rp"#,##0',
+    ],
+    [
+      'Saldo Akhir Seharusnya',
+      { formula: `B${modalRow}+B${modalRow + 1}-B${modalRow + 2}`, result: ledger.expectedClosing },
+      '"Rp"#,##0',
+    ],
+    ['Uang Fisik Dihitung di Laci', ledger.actualPhysical, '"Rp"#,##0'],
     [
       'Selisih Kas (Fisik - Seharusnya)',
-      { formula: `B${modalRow + 4}-B${modalRow + 3}`, result: rekon.diff },
+      { formula: `B${modalRow + 5}-B${modalRow + 4}`, result: ledger.diff },
       '"Rp"#,##0',
     ],
   ];
@@ -783,33 +1120,36 @@ export async function exportStyledExcel(
     r.getCell(1).value = k;
     r.getCell(2).value = v;
     r.getCell(2).numFmt = fmt;
-    if (idx === 5) {
+    if (idx === 6) {
       r.getCell(1).font = { bold: true };
-      r.getCell(2).font = { bold: true, color: { argb: rekon.diff === 0 ? 'FF15803D' : 'FFB91C1C' } };
-      r.getCell(3).value = rekon.status;
-      r.getCell(3).font = { bold: true, color: { argb: rekon.diff === 0 ? 'FF15803D' : 'FFB91C1C' } };
+      r.getCell(2).font = { bold: true, color: { argb: ledger.diff === 0 ? 'FF15803D' : 'FFB91C1C' } };
+      r.getCell(3).value = {
+        formula: `IF(B${modalRow + 6}=0,"KLOP",IF(B${modalRow + 6}>0,"LEBIH","KURANG"))`,
+        result: ledger.status,
+      };
+      r.getCell(3).font = { bold: true, color: { argb: ledger.diff === 0 ? 'FF15803D' : 'FFB91C1C' } };
     }
     r.eachCell((c) => (c.border = borderThin));
   });
-  ws1.getRow(rowPtr).values = ['Catatan Kas', state.cash.note || '-'];
+  ws1.getRow(rowPtr).values = ['Catatan Kas', [state.cash.openingBalanceNote, state.cash.note].filter(Boolean).join(' | ') || '-'];
 
-  // --- SHEET 2: DETAIL TRANSAKSI (A..K matching VBA module) ---
+  // --- SHEET 2: DETAIL TRANSAKSI ---
   const ws2 = wb.addWorksheet('Detail_Transaksi', {
     pageSetup,
     views: [{ state: 'frozen', ySplit: 1 }],
   });
   ws2.columns = [
-    { header: 'No', key: 'no', width: 6 },
-    { header: 'Meja', key: 'tableNumber', width: 10 },
-    { header: 'Nama Pelanggan', key: 'customer', width: 22 },
-    { header: 'Paket Permainan', key: 'gameLabel', width: 26 },
-    { header: 'Durasi (Jam)', key: 'gameHours', width: 12 },
-    { header: 'Omzet Permainan', key: 'gameTotal', width: 18 },
-    { header: 'Rincian F&B', key: 'fnbText', width: 32 },
-    { header: 'Omzet F&B', key: 'fnbTotal', width: 16 },
-    { header: 'Subtotal', key: 'subtotal', width: 18 },
-    { header: 'Pembayaran (Split)', key: 'payment', width: 28 },
-    { header: 'Catatan', key: 'notes', width: 24 },
+    { header: 'No', width: 6 },
+    { header: 'Meja', width: 10 },
+    { header: 'Nama Pelanggan', width: 22 },
+    { header: 'Paket Permainan', width: 26 },
+    { header: 'Durasi (Jam)', width: 12 },
+    { header: 'Omzet Permainan', width: 18 },
+    { header: 'Rincian F&B', width: 32 },
+    { header: 'Omzet F&B', width: 16 },
+    { header: 'Subtotal', width: 18 },
+    { header: 'Pembayaran (Split)', width: 28 },
+    { header: 'Catatan', width: 24 },
   ];
   const h2 = ws2.getRow(1);
   h2.height = 26;
@@ -824,19 +1164,19 @@ export async function exportStyledExcel(
     const t = recalcTransaction(raw);
     const rowIdx = i + 2;
     const payStr = formatPaymentSummary(t);
-    const r = ws2.addRow({
-      no: i + 1,
-      tableNumber: t.tableNumber || '-',
-      customer: t.customer,
-      gameLabel: t.gameLabel,
-      gameHours: t.gameHours,
-      gameTotal: t.gameTotal,
-      fnbText: t.fnbItems.map((x) => `${x.name} (${x.qty})`).join(', ') || '-',
-      fnbTotal: t.fnbTotal,
-      subtotal: { formula: `F${rowIdx}+H${rowIdx}`, result: t.subtotal },
-      payment: payStr,
-      notes: t.notes || '',
-    });
+    const r = ws2.addRow([
+      i + 1,
+      t.tableNumber || '-',
+      t.customer,
+      t.gameLabel,
+      t.gameHours,
+      t.gameTotal,
+      t.fnbItems.map((x) => `${x.name} (${x.qty})`).join(', ') || '-',
+      t.fnbTotal,
+      { formula: `F${rowIdx}+H${rowIdx}`, result: t.subtotal },
+      payStr,
+      t.notes || '',
+    ]);
     r.height = 22;
     r.getCell(1).alignment = { horizontal: 'center' };
     r.getCell(2).alignment = { horizontal: 'center' };
@@ -846,36 +1186,30 @@ export async function exportStyledExcel(
     r.getCell(9).numFmt = '"Rp"#,##0';
     r.getCell(9).font = { bold: true };
     if (payStr.includes('Belum') || payStr.includes('Sisa')) {
-      r.eachCell((c) => {
-        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
-      });
+      r.eachCell((c) => (c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } }));
     } else if (i % 2 === 1) {
-      r.eachCell((c) => {
-        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-      });
+      r.eachCell((c) => (c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } }));
     }
     r.eachCell((c) => (c.border = borderThin));
   });
 
   if (state.transactions.length) {
-    const tr = ws2.addRow({
-      no: '',
-      tableNumber: '',
-      customer: 'TOTAL',
-      gameLabel: '',
-      gameHours: { formula: `SUM(E2:E${lastTxRow})`, result: sum.totalHours },
-      gameTotal: { formula: `SUM(F2:F${lastTxRow})`, result: sum.totalGame },
-      fnbText: '',
-      fnbTotal: { formula: `SUM(H2:H${lastTxRow})`, result: sum.totalFnb },
-      subtotal: { formula: `SUM(I2:I${lastTxRow})`, result: sum.grandTotal },
-      payment: '',
-      notes: '',
-    });
+    const tr = ws2.addRow([
+      '',
+      '',
+      'TOTAL',
+      '',
+      { formula: `SUM(E2:E${lastTxRow})`, result: sum.totalHours },
+      { formula: `SUM(F2:F${lastTxRow})`, result: sum.totalGame },
+      '',
+      { formula: `SUM(H2:H${lastTxRow})`, result: sum.totalFnb },
+      { formula: `SUM(I2:I${lastTxRow})`, result: sum.grandTotal },
+      '',
+      '',
+    ]);
     tr.height = 24;
     tr.getCell(5).numFmt = '0.0';
-    tr.getCell(6).numFmt = '"Rp"#,##0';
-    tr.getCell(8).numFmt = '"Rp"#,##0';
-    tr.getCell(9).numFmt = '"Rp"#,##0';
+    [6, 8, 9].forEach((ci) => (tr.getCell(ci).numFmt = '"Rp"#,##0'));
     tr.eachCell((c) => {
       c.font = { bold: true, color: { argb: brandArgb } };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: softArgb } };
@@ -884,7 +1218,84 @@ export async function exportStyledExcel(
     ws2.autoFilter = `A1:K${lastTxRow}`;
   }
 
-  // --- SHEET 3: RINCIAN F&B ---
+  // --- SHEET 3: BUKU KAS HARIAN (Dynamic Running Balance) ---
+  const wsKas = wb.addWorksheet('Buku_Kas', {
+    pageSetup,
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+  wsKas.columns = [
+    { header: 'No', width: 6 },
+    { header: 'Jam', width: 12 },
+    { header: 'Uraian / Keterangan', width: 38 },
+    { header: 'Kategori', width: 24 },
+    { header: 'Uang Masuk / Debit', width: 20 },
+    { header: 'Uang Keluar / Kredit', width: 20 },
+    { header: 'Saldo Berjalan', width: 20 },
+    { header: 'Petugas', width: 18 },
+  ];
+  const hKas = wsKas.getRow(1);
+  hKas.height = 26;
+  hKas.eachCell((c) => {
+    c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
+    c.alignment = { vertical: 'middle', horizontal: 'center' };
+    c.border = borderThin;
+  });
+
+  // Row 2 = Opening balance baseline
+  const rOpen = wsKas.addRow([
+    0,
+    'AWAL',
+    state.cash.openingBalanceNote || 'Saldo Awal Kas Harian',
+    'Saldo Awal',
+    0,
+    0,
+    ledger.openingBalance,
+    state.petugas || '-',
+  ]);
+  rOpen.getCell(7).numFmt = '"Rp"#,##0';
+  rOpen.getCell(7).font = { bold: true };
+  rOpen.eachCell((c) => {
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+    c.border = borderThin;
+  });
+
+  ledger.rows.forEach((entry, idx) => {
+    const rowIdx = idx + 3; // row 2 is opening balance
+    const r = wsKas.addRow([
+      idx + 1,
+      entry.time,
+      entry.description,
+      entry.category,
+      entry.debit,
+      entry.credit,
+      { formula: `G${rowIdx - 1}+E${rowIdx}-F${rowIdx}`, result: entry.runningBalance },
+      entry.staff || '-',
+    ]);
+    [5, 6, 7].forEach((ci) => (r.getCell(ci).numFmt = '"Rp"#,##0'));
+    r.getCell(7).font = { bold: true };
+    r.eachCell((c) => (c.border = borderThin));
+  });
+
+  const endKasRow = ledger.rows.length + 2;
+  const rKasTot = wsKas.addRow([
+    '',
+    '',
+    'TOTAL MUTASI KAS HARIAN',
+    '',
+    { formula: `SUM(E3:E${endKasRow})`, result: ledger.totalDebit },
+    { formula: `SUM(F3:F${endKasRow})`, result: ledger.totalCredit },
+    { formula: `G2+E${endKasRow + 1}-F${endKasRow + 1}`, result: ledger.expectedClosing },
+    '',
+  ]);
+  [5, 6, 7].forEach((ci) => (rKasTot.getCell(ci).numFmt = '"Rp"#,##0'));
+  rKasTot.eachCell((c) => {
+    c.font = { bold: true, color: { argb: brandArgb } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: softArgb } };
+    c.border = borderThin;
+  });
+
+  // --- SHEET 4: RINCIAN F&B ---
   const ws3 = wb.addWorksheet('Rincian_FnB', {
     pageSetup,
     views: [{ state: 'frozen', ySplit: 1 }],
@@ -921,7 +1332,7 @@ export async function exportStyledExcel(
     });
   });
 
-  // --- SHEET 4: ABSENSI & CHECKLIST ---
+  // --- SHEET 5: ABSENSI & CHECKLIST ---
   const ws4 = wb.addWorksheet('Absensi_Checklist', { pageSetup });
   ws4.columns = [{ width: 22 }, { width: 28 }, { width: 24 }, { width: 12 }, { width: 12 }, { width: 14 }];
   const attTitle = ws4.addRow(['ABSENSI KARYAWAN']);
@@ -968,7 +1379,7 @@ export async function exportRecapExcel(
   const softArgb = hexToArgb(branding.softHex);
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = `${branding.outletName} Operasional`;
+  wb.creator = `${branding.outletName} Operasional v5`;
   wb.created = new Date();
 
   const pageSetup: Partial<ExcelJS.PageSetup> = {
@@ -997,9 +1408,12 @@ export async function exportRecapExcel(
     });
   };
 
+  const lastDailyRow = Math.max(2, recap.dailyRows.length + 1);
+  const lastKasRow = Math.max(2, recap.allCashEntries.length + 1);
+
   // --- 1. Ringkasan_Periode ---
   const ws1 = wb.addWorksheet('Ringkasan_Periode', { pageSetup });
-  ws1.columns = [{ width: 32 }, { width: 24 }, { width: 16 }];
+  ws1.columns = [{ width: 34 }, { width: 24 }, { width: 16 }];
   ws1.mergeCells('A1:C1');
   const t1 = ws1.getCell('A1');
   t1.value = `${branding.outletName.toUpperCase()} — REKAP PERIODE ${recap.startDate} s/d ${recap.endDate}`;
@@ -1008,15 +1422,56 @@ export async function exportRecapExcel(
   t1.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   ws1.getRow(1).height = 30;
 
-  const kpiRows: Array<[string, number, string]> = [
+  const kpiRows: Array<[string, ExcelJS.CellValue, string]> = [
     ['Jumlah Hari Tercatat', recap.dayCount, '#,##0'],
-    ['Total Pelanggan', recap.totalCust, '#,##0'],
-    ['Total Jam Bermain', recap.totalHours, '0.0'],
-    ['Total Omzet Permainan', recap.totalGame, '"Rp"#,##0'],
-    ['Total Omzet F&B', recap.totalFnb, '"Rp"#,##0'],
-    ['GRAND TOTAL OMZET', recap.grandTotal, '"Rp"#,##0'],
-    ['Rata-rata Omzet / Hari', recap.avgDailyRevenue, '"Rp"#,##0'],
-    ['Akumulasi Selisih Kas', recap.totalCashVariance, '"Rp"#,##0'],
+    [
+      'Total Pelanggan',
+      recap.dailyRows.length ? { formula: `SUM(Rekap_Harian!B2:B${lastDailyRow})`, result: recap.totalCust } : 0,
+      '#,##0',
+    ],
+    [
+      'Total Jam Bermain',
+      recap.dailyRows.length ? { formula: `SUM(Rekap_Harian!C2:C${lastDailyRow})`, result: recap.totalHours } : 0,
+      '0.0',
+    ],
+    [
+      'Total Omzet Permainan',
+      recap.dailyRows.length ? { formula: `SUM(Rekap_Harian!D2:D${lastDailyRow})`, result: recap.totalGame } : 0,
+      '"Rp"#,##0',
+    ],
+    [
+      'Total Omzet F&B',
+      recap.dailyRows.length ? { formula: `SUM(Rekap_Harian!E2:E${lastDailyRow})`, result: recap.totalFnb } : 0,
+      '"Rp"#,##0',
+    ],
+    ['GRAND TOTAL OMZET', { formula: 'B6+B7', result: recap.grandTotal }, '"Rp"#,##0'],
+    ['Rata-rata Omzet / Hari', { formula: 'IF(B3>0,B8/B3,0)', result: recap.avgDailyRevenue }, '"Rp"#,##0'],
+    [
+      'Saldo Awal Kas Periode',
+      recap.openingBalancePeriod,
+      '"Rp"#,##0',
+    ],
+    [
+      'Total Uang Masuk / Debit Kas',
+      recap.allCashEntries.length ? { formula: `SUM(Rekap_Kas!E2:E${lastKasRow})`, result: recap.totalCashDebit } : 0,
+      '"Rp"#,##0',
+    ],
+    [
+      'Total Uang Keluar / Kredit Kas',
+      recap.allCashEntries.length ? { formula: `SUM(Rekap_Kas!F2:F${lastKasRow})`, result: recap.totalCashCredit } : 0,
+      '"Rp"#,##0',
+    ],
+    [
+      'Total Setoran ke Owner / Bank',
+      recap.allCashEntries.length
+        ? {
+            formula: `SUMIF(Rekap_Kas!D2:D${lastKasRow},"Setoran ke Owner/Bank",Rekap_Kas!F2:F${lastKasRow})`,
+            result: recap.totalOwnerDeposit,
+          }
+        : 0,
+      '"Rp"#,##0',
+    ],
+    ['Saldo Akhir Kas Periode', { formula: 'B10+B11-B12', result: recap.closingBalancePeriod }, '"Rp"#,##0'],
   ];
   kpiRows.forEach(([k, v, fmt], idx) => {
     const r = ws1.getRow(idx + 3);
@@ -1024,7 +1479,7 @@ export async function exportRecapExcel(
     r.getCell(2).value = v;
     r.getCell(2).numFmt = fmt;
     r.getCell(2).alignment = { horizontal: 'right' };
-    if (idx === 5) {
+    if (idx === 5 || idx === 11) {
       r.getCell(1).font = { bold: true, color: { argb: brandArgb } };
       r.getCell(2).font = { bold: true, color: { argb: brandArgb } };
       r.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: softArgb } };
@@ -1033,15 +1488,15 @@ export async function exportRecapExcel(
     r.eachCell((c) => (c.border = borderThin));
   });
 
-  const payHeaderRow = ws1.getRow(13);
+  const payHeaderRow = ws1.getRow(16);
   payHeaderRow.values = ['Metode Pembayaran', 'Total Nominal', 'Porsi (%)'];
   styleHeaderRow(payHeaderRow, 'FF0F172A');
   Object.entries(recap.byPay).forEach(([method, amount], i) => {
-    const r = ws1.getRow(14 + i);
+    const r = ws1.getRow(17 + i);
     r.getCell(1).value = method;
     r.getCell(2).value = amount;
     r.getCell(2).numFmt = '"Rp"#,##0';
-    r.getCell(3).value = recap.grandTotal > 0 ? amount / recap.grandTotal : 0;
+    r.getCell(3).value = { formula: `IF($B$8>0,B${17 + i}/$B$8,0)`, result: recap.grandTotal > 0 ? amount / recap.grandTotal : 0 };
     r.getCell(3).numFmt = '0.0%';
     r.eachCell((c) => (c.border = borderThin));
   });
@@ -1059,7 +1514,8 @@ export async function exportRecapExcel(
     { header: 'Omzet F&B', width: 18 },
     { header: 'Grand Total', width: 18 },
     { header: 'Cash Masuk', width: 16 },
-    { header: 'Pengeluaran', width: 16 },
+    { header: 'Keluar Kas', width: 16 },
+    { header: 'Setor Owner', width: 16 },
     { header: 'Selisih Kas', width: 16 },
     { header: 'Petugas', width: 20 },
   ];
@@ -1075,30 +1531,31 @@ export async function exportRecapExcel(
       { formula: `D${rowIdx}+E${rowIdx}`, result: d.total },
       d.cashIn,
       d.expense,
+      d.ownerDeposit,
       d.cashDiff,
       d.petugas || '-',
     ]);
     r.getCell(3).numFmt = '0.0';
-    [4, 5, 6, 7, 8, 9].forEach((ci) => (r.getCell(ci).numFmt = '"Rp"#,##0'));
+    [4, 5, 6, 7, 8, 9, 10].forEach((ci) => (r.getCell(ci).numFmt = '"Rp"#,##0'));
     r.getCell(6).font = { bold: true };
     r.eachCell((c) => (c.border = borderThin));
   });
   if (recap.dailyRows.length) {
-    const last = recap.dailyRows.length + 1;
     const tr = ws2.addRow([
       'TOTAL',
-      { formula: `SUM(B2:B${last})`, result: recap.totalCust },
-      { formula: `SUM(C2:C${last})`, result: recap.totalHours },
-      { formula: `SUM(D2:D${last})`, result: recap.totalGame },
-      { formula: `SUM(E2:E${last})`, result: recap.totalFnb },
-      { formula: `SUM(F2:F${last})`, result: recap.grandTotal },
-      { formula: `SUM(G2:G${last})`, result: recap.dailyRows.reduce((s, d) => s + d.cashIn, 0) },
-      { formula: `SUM(H2:H${last})`, result: recap.dailyRows.reduce((s, d) => s + d.expense, 0) },
-      { formula: `SUM(I2:I${last})`, result: recap.totalCashVariance },
+      { formula: `SUM(B2:B${lastDailyRow})`, result: recap.totalCust },
+      { formula: `SUM(C2:C${lastDailyRow})`, result: recap.totalHours },
+      { formula: `SUM(D2:D${lastDailyRow})`, result: recap.totalGame },
+      { formula: `SUM(E2:E${lastDailyRow})`, result: recap.totalFnb },
+      { formula: `SUM(F2:F${lastDailyRow})`, result: recap.grandTotal },
+      { formula: `SUM(G2:G${lastDailyRow})`, result: recap.dailyRows.reduce((s, d) => s + d.cashIn, 0) },
+      { formula: `SUM(H2:H${lastDailyRow})`, result: recap.dailyRows.reduce((s, d) => s + d.expense, 0) },
+      { formula: `SUM(I2:I${lastDailyRow})`, result: recap.totalOwnerDeposit },
+      { formula: `SUM(J2:J${lastDailyRow})`, result: recap.totalCashVariance },
       '',
     ]);
     tr.getCell(3).numFmt = '0.0';
-    [4, 5, 6, 7, 8, 9].forEach((ci) => (tr.getCell(ci).numFmt = '"Rp"#,##0'));
+    [4, 5, 6, 7, 8, 9, 10].forEach((ci) => (tr.getCell(ci).numFmt = '"Rp"#,##0'));
     tr.eachCell((c) => {
       c.font = { bold: true, color: { argb: brandArgb } };
       c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: softArgb } };
@@ -1125,8 +1582,9 @@ export async function exportRecapExcel(
     { header: 'Catatan', width: 22 },
   ];
   styleHeaderRow(ws3.getRow(1), 'FF0F172A');
-  recap.allTransactions.forEach((raw) => {
+  recap.allTransactions.forEach((raw, idx) => {
     const t = recalcTransaction(raw);
+    const rr = idx + 2;
     const r = ws3.addRow([
       raw.date,
       t.tableNumber || '-',
@@ -1136,7 +1594,7 @@ export async function exportRecapExcel(
       t.gameTotal,
       t.fnbItems.map((x) => `${x.name} x${x.qty}`).join(', ') || '-',
       t.fnbTotal,
-      t.subtotal,
+      { formula: `F${rr}+H${rr}`, result: t.subtotal },
       formatPaymentSummary(t),
       t.notes || '',
     ]);
@@ -1145,7 +1603,45 @@ export async function exportRecapExcel(
     r.eachCell((c) => (c.border = borderThin));
   });
 
-  // --- 4. Rekap_FnB ---
+  // --- 4. Rekap_Kas (6th sheet with all period cash mutations) ---
+  const wsKas = wb.addWorksheet('Rekap_Kas', {
+    pageSetup,
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+  wsKas.columns = [
+    { header: 'Tanggal', width: 13 },
+    { header: 'Jam', width: 11 },
+    { header: 'Uraian / Keterangan', width: 38 },
+    { header: 'Kategori', width: 24 },
+    { header: 'Masuk (Debit)', width: 18 },
+    { header: 'Keluar (Kredit)', width: 18 },
+    { header: 'Petugas', width: 18 },
+  ];
+  styleHeaderRow(wsKas.getRow(1), 'FF0F172A');
+  recap.allCashEntries.forEach((e) => {
+    const r = wsKas.addRow([e.date, e.time, e.description, e.category, e.debit, e.credit, e.staff || '-']);
+    [5, 6].forEach((ci) => (r.getCell(ci).numFmt = '"Rp"#,##0'));
+    r.eachCell((c) => (c.border = borderThin));
+  });
+  if (recap.allCashEntries.length) {
+    const tr = wsKas.addRow([
+      'TOTAL',
+      '',
+      '',
+      '',
+      { formula: `SUM(E2:E${lastKasRow})`, result: recap.totalCashDebit },
+      { formula: `SUM(F2:F${lastKasRow})`, result: recap.totalCashCredit },
+      '',
+    ]);
+    [5, 6].forEach((ci) => (tr.getCell(ci).numFmt = '"Rp"#,##0'));
+    tr.eachCell((c) => {
+      c.font = { bold: true, color: { argb: brandArgb } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: softArgb } };
+      c.border = borderThin;
+    });
+  }
+
+  // --- 5. Rekap_FnB ---
   const ws4 = wb.addWorksheet('Rekap_FnB', {
     pageSetup,
     views: [{ state: 'frozen', ySplit: 1 }],
@@ -1165,7 +1661,7 @@ export async function exportRecapExcel(
     r.eachCell((c) => (c.border = borderThin));
   });
 
-  // --- 5. Rekap_Absensi ---
+  // --- 6. Rekap_Absensi ---
   const ws5 = wb.addWorksheet('Rekap_Absensi', {
     pageSetup,
     views: [{ state: 'frozen', ySplit: 1 }],

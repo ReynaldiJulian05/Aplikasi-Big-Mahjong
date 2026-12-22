@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { MapPin, Plus, Trash2, LogOut } from 'lucide-react';
-import { AppSettings, AttendanceRecord } from '../types';
+import { CheckCircle2, FileDown, LogOut, MapPin, Plus, Trash2 } from 'lucide-react';
+import { AppSettings, AttendanceRecord, DailyState } from '../types';
 import { getShortTimeStr, makeId } from '../utils/operations';
+import { generateMorningProofPdfBlob, triggerDownload } from '../utils/exporters';
 import { ChecklistCard } from './ChecklistCard';
 
 interface AttendanceTabProps {
@@ -9,6 +10,7 @@ interface AttendanceTabProps {
   attendance: AttendanceRecord[];
   settings: AppSettings;
   checksBuka: Record<string, boolean>;
+  dailyState?: DailyState;
   onCaptureGeo: () => void;
   onAddAttendance: (record: AttendanceRecord) => void;
   onCheckout: (id: string) => void;
@@ -25,6 +27,7 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
   attendance,
   settings,
   checksBuka,
+  dailyState,
   onCaptureGeo,
   onAddAttendance,
   onCheckout,
@@ -41,6 +44,22 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
   const [shiftStart, setShiftStart] = useState('10:00');
   const [shiftEnd, setShiftEnd] = useState('18:00');
   const [empStatus, setEmpStatus] = useState<AttendanceRecord['status']>('Hadir');
+  const [exportedProofFile, setExportedProofFile] = useState<string | null>(null);
+
+  const handleExportMorningProof = () => {
+    if (!dailyState) return;
+    try {
+      const { blob, filename } = generateMorningProofPdfBlob(dailyState, settings);
+      triggerDownload(blob, filename);
+      setExportedProofFile(filename);
+      onNotify(
+        'success',
+        `PDF Tahap 1 (${filename}) berhasil diunduh. Simpan file ini untuk digabung saat penutupan.`,
+      );
+    } catch {
+      onNotify('error', 'Gagal membuat PDF Absen Pagi.');
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,15 +93,36 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
               {geo ? `Koordinat GPS: ${geo}` : 'Lokasi GPS belum diambil (opsional sebagai bukti kehadiran di outlet).'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onCaptureGeo}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <MapPin className="w-3.5 h-3.5 text-red-700" />
-            Ambil Lokasi GPS
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onCaptureGeo}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            >
+              <MapPin className="w-3.5 h-3.5 text-red-700" />
+              Ambil Lokasi GPS
+            </button>
+            {dailyState && (
+              <button
+                type="button"
+                onClick={handleExportMorningProof}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                Export PDF Absen Pagi &amp; Bukti Hadir
+              </button>
+            )}
+          </div>
         </div>
+
+        {exportedProofFile && (
+          <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-800 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>
+              Bukti Absen Pagi Tahap 1 tersimpan: <strong className="font-mono">{exportedProofFile}</strong>. Unggah kembali file ini di menu Export &amp; Cetak saat penutupan.
+            </span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

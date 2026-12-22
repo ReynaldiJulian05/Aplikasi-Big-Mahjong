@@ -29,6 +29,8 @@ export interface FnbMenuItem {
   name: string;
   price: number;
   cat: FnbCategory;
+  stock?: number;
+  lowStockThreshold?: number;
 }
 
 export interface TransactionFnbLine {
@@ -66,11 +68,47 @@ export interface AttendanceRecord {
   checkOut: string;
 }
 
+export type CashLedgerCategory =
+  | 'Omzet Tunai Otomatis'
+  | 'Belanja Operasional'
+  | 'Petty Cash'
+  | 'Kasbon'
+  | 'Setoran ke Owner/Bank'
+  | 'Lainnya';
+
+export interface CashLedgerEntry {
+  id: string;
+  time: string;
+  description: string;
+  category: CashLedgerCategory;
+  debit: number;
+  credit: number;
+  staff: string;
+  isAutoCash?: boolean;
+}
+
+export interface CashLedgerRowComputed extends CashLedgerEntry {
+  runningBalance: number;
+}
+
+export interface CashLedgerStats {
+  openingBalance: number;
+  totalDebit: number;
+  totalCredit: number;
+  totalOwnerDeposit: number;
+  expectedClosing: number;
+  actualPhysical: number;
+  diff: number;
+  status: 'KLOP' | 'LEBIH' | 'KURANG';
+  rows: CashLedgerRowComputed[];
+}
+
 export interface CashState {
   modal: number;
   expense: number;
   actual: number;
   note: string;
+  openingBalanceNote?: string;
 }
 
 export interface PhotoRecord {
@@ -128,6 +166,7 @@ export interface DailyState {
   };
   transactions: Transaction[];
   cash: CashState;
+  cashEntries?: CashLedgerEntry[];
   photos: PhotoRecord[];
   auditLog?: AuditLogEntry[];
 }
@@ -210,12 +249,13 @@ export interface FnbStatItem {
 }
 
 export interface StorageStatusInfo {
-  source: 'local' | 'cloud';
+  source: 'local' | 'indexeddb' | 'cloud';
   usedBytes: number;
   limitBytes: number;
   percent: number;
   level: 'ok' | 'warning' | 'critical';
   recordCount: number;
+  photoCount?: number;
   oldestDate: string | null;
 }
 
@@ -230,6 +270,11 @@ export interface RecapPeriodSummary {
   grandTotal: number;
   avgDailyRevenue: number;
   totalCashVariance: number;
+  openingBalancePeriod: number;
+  totalCashDebit: number;
+  totalCashCredit: number;
+  totalOwnerDeposit: number;
+  closingBalancePeriod: number;
   byPay: Record<string, number>;
   dailyRows: Array<{
     date: string;
@@ -240,12 +285,16 @@ export interface RecapPeriodSummary {
     total: number;
     cashIn: number;
     expense: number;
+    ownerDeposit: number;
     cashDiff: number;
+    openingCash: number;
+    closingCash: number;
     petugas: string;
   }>;
   fnbItems: FnbStatItem[];
   allTransactions: Array<Transaction & { date: string }>;
   allAttendance: Array<AttendanceRecord & { date: string }>;
+  allCashEntries: Array<CashLedgerRowComputed & { date: string }>;
 }
 
 export interface ToastMessage {

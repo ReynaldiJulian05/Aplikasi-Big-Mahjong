@@ -70,14 +70,14 @@ export const DEFAULT_PACKAGES: GamePackage[] = [
 ];
 
 export const DEFAULT_FNB_MENU: FnbMenuItem[] = [
-  { id: 'fnb_mineral', name: 'Le Minerale', price: 5000, cat: 'Minuman' },
-  { id: 'fnb_cola', name: 'Coca Cola', price: 8000, cat: 'Minuman' },
-  { id: 'fnb_taro', name: 'Taro Net', price: 15000, cat: 'Snack' },
-  { id: 'fnb_choco_coin', name: 'Chocolate Cheezy Coin', price: 22000, cat: 'Snack' },
-  { id: 'fnb_spec_coin', name: 'Spesial Cheezy Coin', price: 22000, cat: 'Snack' },
-  { id: 'fnb_guinness', name: 'Bir Guinness Can', price: 35000, cat: 'Minuman' },
-  { id: 'fnb_popmie', name: 'Pop Mie Ayam Bawang / Pedas', price: 15000, cat: 'Makanan' },
-  { id: 'fnb_begadang', name: 'Paket Begadang (Pop Mie+Mineral+Kacang)', price: 30000, cat: 'Paket' },
+  { id: 'fnb_mineral', name: 'Le Minerale', price: 5000, cat: 'Minuman', stock: 24, lowStockThreshold: 8 },
+  { id: 'fnb_cola', name: 'Coca Cola', price: 8000, cat: 'Minuman', stock: 18, lowStockThreshold: 6 },
+  { id: 'fnb_taro', name: 'Taro Net', price: 15000, cat: 'Snack', stock: 15, lowStockThreshold: 5 },
+  { id: 'fnb_choco_coin', name: 'Chocolate Cheezy Coin', price: 22000, cat: 'Snack', stock: 12, lowStockThreshold: 4 },
+  { id: 'fnb_spec_coin', name: 'Spesial Cheezy Coin', price: 22000, cat: 'Snack', stock: 12, lowStockThreshold: 4 },
+  { id: 'fnb_guinness', name: 'Bir Guinness Can', price: 35000, cat: 'Minuman', stock: 12, lowStockThreshold: 4 },
+  { id: 'fnb_popmie', name: 'Pop Mie Ayam Bawang / Pedas', price: 15000, cat: 'Makanan', stock: 20, lowStockThreshold: 6 },
+  { id: 'fnb_begadang', name: 'Paket Begadang (Pop Mie+Mineral+Kacang)', price: 30000, cat: 'Paket', stock: 10, lowStockThreshold: 3 },
 ];
 
 export const DEFAULT_TASKS = {

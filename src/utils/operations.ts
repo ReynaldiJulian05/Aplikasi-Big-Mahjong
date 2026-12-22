@@ -1,9 +1,13 @@
 import {
   AttendanceRecord,
+  CashLedgerEntry,
+  CashLedgerRowComputed,
+  CashLedgerStats,
   CashReconciliationStats,
   CashState,
   DailyState,
   FnbStatItem,
+  GamePackage,
   MacroId,
   MacroLogEntry,
   PaymentMethod,
@@ -122,6 +126,39 @@ export function toTitleCase(input: string): string {
     .split(' ')
     .map((word) => (word ? word[0].toUpperCase() + word.slice(1).toLowerCase() : ''))
     .join(' ');
+}
+
+/**
+ * Fixes root bug where adding a second employee overwrote/dropped existing names in petugasList.
+ */
+export function mergePetugasNames(existingList: string, newName: string): string {
+  const tokens = existingList
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const cleanNew = newName.trim();
+  if (cleanNew && !tokens.some((t) => t.toLowerCase() === cleanNew.toLowerCase())) {
+    tokens.push(cleanNew);
+  }
+  return tokens.join(', ');
+}
+
+/**
+ * Matches an existing transaction's gameLabel back to a GamePackage id so editTransaction()
+ * keeps the original dropdown selection and duration synced.
+ */
+export function matchGamePackageId(gameLabel: string, packages: GamePackage[]): string {
+  const label = (gameLabel || '').trim();
+  if (!label || label === '-') return '__none__';
+  const lower = label.toLowerCase();
+  // Exact name match first
+  const exact = packages.find((p) => p.name.trim().toLowerCase() === lower);
+  if (exact) return exact.id;
+  // Prefix match (e.g. "Meja Regular 2 Jam" -> "Meja Regular")
+  const prefix = [...packages]
+    .sort((a, b) => b.name.length - a.name.length)
+    .find((p) => lower.startsWith(p.name.trim().toLowerCase()));
+  return prefix ? prefix.id : '__custom__';
 }
 
 export async function hashPin(pin: string): Promise<string> {
@@ -289,10 +326,115 @@ export function computeSummary(transactions: Transaction[]): SummaryStats {
   };
 }
 
+export function computeCashLedger(
+  cash: CashState,
+  transactions: Transaction[],
+  manualEntries: CashLedgerEntry[] = [],
+  petugasLabel = '-',
+): CashLedgerStats {
+  const summary = computeSummary(transactions);
+  const openingBalance = Math.max(0, Math.round(Number(cash.modal) || 0));
+  const cashIn = summary.byPay['Cash'] || 0;
+  const actualPhysical = Math.max(0, Math.round(Number(cash.actual) || 0));
+
+  const autoCashRow: CashLedgerEntry = {
+    id: '__auto_cash__',
+    time: 'OTOMATIS',
+    description: 'Pemasukan Tunai (Cash) dari Transaksi Pelanggan',
+    category: 'Omzet Tunai Otomatis',
+    debit: cashIn,
+    credit: 0,
+    staff: petugasLabel || 'Kasir',
+    isAutoCash: true,
+  };
+
+  const cleanedManual = manualEntries
+    .filter((e) => e && !e.isAutoCash)
+    .map((e) => ({
+      ...e,
+      debit: Math.max(0, Math.round(Number(e.debit) || 0)),
+      credit: Math.max(0, Math.round(Number(e.credit) || 0)),
+    }));
+
+  // If legacy cash.expense > 0 and no manual credit rows exist yet, reflect it cleanly
+  const manualCreditSum = cleanedManual.reduce((s, e) => s + e.credit, 0);
+  const legacyExpense = Math.max(0, Math.round(Number(cash.expense) || 0));
+  const combinedEntries: CashLedgerEntry[] = [autoCashRow, ...cleanedManual];
+  if (cleanedManual.length === 0 && legacyExpense > 0) {
+    combinedEntries.push({
+      id: '__legacy_exp__',
+      time: '-',
+      description: cash.note || 'Pengeluaran Operasional Harian',
+      category: 'Belanja Operasional',
+      debit: 0,
+      credit: legacyExpense,
+      staff: petugasLabel || 'Kasir',
+      isAutoCash: true,
+    });
+  } else if (manualCreditSum === 0 && legacyExpense > 0) {
+    combinedEntries.push({
+      id: '__legacy_exp__',
+      time: '-',
+      description: cash.note || 'Pengeluaran Operasional Harian',
+      category: 'Belanja Operasional',
+      debit: 0,
+      credit: legacyExpense,
+      staff: petugasLabel || 'Kasir',
+      isAutoCash: true,
+    });
+  }
+
+  let running = openingBalance;
+  let totalDebit = 0;
+  let totalCredit = 0;
+  let totalOwnerDeposit = 0;
+
+  const rows: CashLedgerRowComputed[] = combinedEntries.map((entry) => {
+    totalDebit += entry.debit;
+    totalCredit += entry.credit;
+    if (entry.category === 'Setoran ke Owner/Bank') {
+      totalOwnerDeposit += entry.credit;
+    }
+    running = running + entry.debit - entry.credit;
+    return { ...entry, runningBalance: running };
+  });
+
+  const expectedClosing = openingBalance + totalDebit - totalCredit;
+  const diff = actualPhysical - expectedClosing;
+  const status: 'KLOP' | 'LEBIH' | 'KURANG' =
+    diff === 0 ? 'KLOP' : diff > 0 ? 'LEBIH' : 'KURANG';
+
+  return {
+    openingBalance,
+    totalDebit,
+    totalCredit,
+    totalOwnerDeposit,
+    expectedClosing,
+    actualPhysical,
+    diff,
+    status,
+    rows,
+  };
+}
+
 export function computeCashReconciliation(
   cash: CashState,
   transactions: Transaction[],
+  cashEntries?: CashLedgerEntry[],
 ): CashReconciliationStats {
+  if (cashEntries && cashEntries.length > 0) {
+    const ledger = computeCashLedger(cash, transactions, cashEntries);
+    const summary = computeSummary(transactions);
+    return {
+      modal: ledger.openingBalance,
+      cashIn: summary.byPay['Cash'] || 0,
+      expense: ledger.totalCredit,
+      expected: ledger.expectedClosing,
+      actual: ledger.actualPhysical,
+      diff: ledger.diff,
+      status: ledger.status,
+    };
+  }
   const summary = computeSummary(transactions);
   const modal = Math.max(0, Math.round(Number(cash.modal) || 0));
   const expense = Math.max(0, Math.round(Number(cash.expense) || 0));
@@ -336,18 +478,26 @@ export function computeRecapPeriod(
   let totalGame = 0;
   let totalFnb = 0;
   let totalCashVariance = 0;
+  let totalCashDebit = 0;
+  let totalCashCredit = 0;
+  let totalOwnerDeposit = 0;
   const byPay: Record<string, number> = {};
   const allTransactions: Array<Transaction & { date: string }> = [];
   const allAttendance: Array<AttendanceRecord & { date: string }> = [];
+  const allCashEntries: Array<CashLedgerRowComputed & { date: string }> = [];
 
   const dailyRows = filtered.map((s) => {
     const sum = computeSummary(s.transactions);
-    const rekon = computeCashReconciliation(s.cash, s.transactions);
+    const ledger = computeCashLedger(s.cash, s.transactions, s.cashEntries || [], s.petugas);
     totalCust += sum.totalCust;
     totalHours += sum.totalHours;
     totalGame += sum.totalGame;
     totalFnb += sum.totalFnb;
-    totalCashVariance += rekon.diff;
+    totalCashVariance += ledger.diff;
+    totalCashDebit += ledger.totalDebit;
+    totalCashCredit += ledger.totalCredit;
+    totalOwnerDeposit += ledger.totalOwnerDeposit;
+
     Object.entries(sum.byPay).forEach(([k, v]) => {
       byPay[k] = (byPay[k] || 0) + v;
     });
@@ -357,6 +507,10 @@ export function computeRecapPeriod(
     s.attendance.forEach((att) => {
       allAttendance.push({ ...att, date: s.date });
     });
+    ledger.rows.forEach((row) => {
+      allCashEntries.push({ ...row, date: s.date });
+    });
+
     return {
       date: s.date,
       cust: sum.totalCust,
@@ -364,9 +518,12 @@ export function computeRecapPeriod(
       game: sum.totalGame,
       fnb: sum.totalFnb,
       total: sum.grandTotal,
-      cashIn: rekon.cashIn,
-      expense: rekon.expense,
-      cashDiff: rekon.diff,
+      cashIn: sum.byPay['Cash'] || 0,
+      expense: ledger.totalCredit,
+      ownerDeposit: ledger.totalOwnerDeposit,
+      cashDiff: ledger.diff,
+      openingCash: ledger.openingBalance,
+      closingCash: ledger.expectedClosing,
       petugas: s.petugas || '-',
     };
   });
@@ -374,6 +531,8 @@ export function computeRecapPeriod(
   const grandTotal = totalGame + totalFnb;
   const dayCount = filtered.length;
   const avgDailyRevenue = dayCount > 0 ? Math.round(grandTotal / dayCount) : 0;
+  const openingBalancePeriod = dailyRows.length ? dailyRows[0].openingCash : 0;
+  const closingBalancePeriod = openingBalancePeriod + totalCashDebit - totalCashCredit;
 
   return {
     startDate,
@@ -386,11 +545,17 @@ export function computeRecapPeriod(
     grandTotal,
     avgDailyRevenue,
     totalCashVariance,
+    openingBalancePeriod,
+    totalCashDebit,
+    totalCashCredit,
+    totalOwnerDeposit,
+    closingBalancePeriod,
     byPay,
     dailyRows,
     fnbItems: computeFnbAnalytics(allTransactions),
     allTransactions,
     allAttendance,
+    allCashEntries,
   };
 }
 
@@ -918,10 +1083,10 @@ End Sub
 
 export function buildWaText(state: DailyState, outletName = 'BIG MAHJONG'): string {
   const sum = computeSummary(state.transactions);
-  const rekon = computeCashReconciliation(state.cash, state.transactions);
+  const ledger = computeCashLedger(state.cash, state.transactions, state.cashEntries || [], state.petugas);
   const lines: string[] = [];
 
-  lines.push(`*LAPORAN OMZET HARIAN ${outletName.toUpperCase()}*`);
+  lines.push(`*LAPORAN OMZET & KAS HARIAN ${outletName.toUpperCase()}*`);
   lines.push(`Hari/Tanggal : ${formatIndoDate(state.date)}`);
   lines.push(`Petugas      : ${state.petugas || '-'}`);
   if (state.admin) lines.push(`Admin        : ${state.admin}`);
@@ -957,12 +1122,25 @@ export function buildWaText(state: DailyState, outletName = 'BIG MAHJONG'): stri
     lines.push(`• ${k.padEnd(15, ' ')} : ${rp(v)}`);
   });
   lines.push(`\n*TOTAL KESELURUHAN (${state.date}) : ${rp(sum.grandTotal)}*`);
-  lines.push(
-    `Kas Laci: Fisik ${rp(rekon.actual)} | Seharusnya ${rp(rekon.expected)} | Selisih ${rp(rekon.diff)} (${rekon.status})`,
-  );
+
+  lines.push(`\n━━━━━━━━━━━━━━━━━━━━`);
+  lines.push(`*DATA LAPORAN UANG KAS (BUKU KAS)*`);
+  lines.push(`• Saldo Awal      : ${rp(ledger.openingBalance)}`);
+  lines.push(`• Total Uang Masuk: ${rp(ledger.totalDebit)}`);
+  lines.push(`• Total Uang Keluar: ${rp(ledger.totalCredit)}`);
+  if (ledger.totalOwnerDeposit > 0) {
+    lines.push(`• Setoran Owner   : ${rp(ledger.totalOwnerDeposit)}`);
+  }
+  ledger.rows.filter((r) => !r.isAutoCash).forEach((r) => {
+    const dir = r.debit > 0 ? `+${rp(r.debit)}` : `-${rp(r.credit)}`;
+    lines.push(`  - [${r.time}] ${r.description} (${r.category}): ${dir}`);
+  });
+  lines.push(`• Saldo Akhir     : ${rp(ledger.expectedClosing)}`);
+  lines.push(`• Uang Fisik Laci : ${rp(ledger.actualPhysical)}`);
+  lines.push(`• Selisih Kas     : ${rp(ledger.diff)} (${ledger.status})`);
   if (state.cash.note) {
     lines.push(`Catatan Kas: ${state.cash.note}`);
   }
-  lines.push(`\nDEMIKIAN LAPORAN OMZET HARIAN ${outletName.toUpperCase()}.\nTerima kasih.`);
+  lines.push(`\nDEMIKIAN LAPORAN HARIAN ${outletName.toUpperCase()}.\nTerima kasih.`);
   return lines.join('\n');
 }

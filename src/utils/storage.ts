@@ -1,6 +1,6 @@
 import { createDefaultSettings, DEFAULT_PRINT_CONFIG } from '../constants';
 import { AppSettings, DailyState, PrintConfig, StorageStatusInfo } from '../types';
-import { recalcTransaction } from './operations';
+import { computeCashLedger, recalcTransaction } from './operations';
 
 const SETTINGS_KEY = 'bigmahjong_v4_settings';
 const PRINT_KEY = 'bigmahjong_v4_print';
@@ -79,6 +79,7 @@ export function createEmptyDailyState(dateIso: string): DailyState {
     checks: { Buka: {}, Tutup: {} },
     transactions: [],
     cash: { modal: 200000, expense: 0, actual: 0, note: '' },
+    cashEntries: [],
     photos: [],
     auditLog: [],
   };
@@ -108,7 +109,11 @@ export function loadDailyState(dateIso: string): DailyState {
         expense: Number(parsed.cash?.expense) || 0,
         actual: Number(parsed.cash?.actual) || 0,
         note: String(parsed.cash?.note || ''),
+        ...(parsed.cash?.openingBalanceNote
+          ? { openingBalanceNote: String(parsed.cash.openingBalanceNote) }
+          : {}),
       },
+      cashEntries: Array.isArray(parsed.cashEntries) ? parsed.cashEntries : [],
       auditLog: Array.isArray(parsed.auditLog) ? parsed.auditLog : [],
     };
   } catch {
@@ -154,6 +159,25 @@ export function listSavedDailyDates(): string[] {
 
 export function loadAllDailyStates(): DailyState[] {
   return listSavedDailyDates().map((d) => loadDailyState(d));
+}
+
+export function getPreviousClosingCash(
+  dateIso: string,
+): { date: string; closingBalance: number } | null {
+  const prevDates = listSavedDailyDates().filter((d) => d < dateIso);
+  if (!prevDates.length) return null;
+  const prevDate = prevDates[0]; // sorted descending
+  const prevState = loadDailyState(prevDate);
+  const ledger = computeCashLedger(
+    prevState.cash,
+    prevState.transactions,
+    prevState.cashEntries || [],
+    prevState.petugas,
+  );
+  return {
+    date: prevDate,
+    closingBalance: ledger.expectedClosing,
+  };
 }
 
 export function getLocalStorageStatus(limitMb = 4.5): StorageStatusInfo {

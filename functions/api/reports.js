@@ -123,10 +123,24 @@ export async function onRequestPost({ request, env }) {
   }
 
   let body;
+  const contentType = request.headers.get('Content-Type') || '';
   try {
-    body = await request.json();
+    if (contentType.includes('text/plain')) {
+      const rawTxt = await request.text();
+      const sMarker = '---BIGMAHJONG_JSON_START---';
+      const eMarker = '---BIGMAHJONG_JSON_END---';
+      const sIdx = rawTxt.indexOf(sMarker);
+      const eIdx = rawTxt.indexOf(eMarker);
+      if (sIdx < 0 || eIdx <= sIdx) {
+        return new Response(JSON.stringify({ error: 'Invalid hybrid .txt archive format' }), { status: 400, headers: JSON_HEADERS });
+      }
+      body = JSON.parse(rawTxt.slice(sIdx + sMarker.length, eIdx).trim());
+      body.txtContent = rawTxt;
+    } else {
+      body = await request.json();
+    }
   } catch {
-    return new Response(JSON.stringify({ error: 'Invalid JSON body' }), { status: 400, headers: JSON_HEADERS });
+    return new Response(JSON.stringify({ error: 'Invalid JSON or hybrid .txt body' }), { status: 400, headers: JSON_HEADERS });
   }
 
   const reportDate = String(body?.date || '').trim();

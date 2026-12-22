@@ -1,9 +1,11 @@
 import React, { useRef, useState } from 'react';
 import {
+  CheckCircle2,
   Archive,
   Download,
   FileSpreadsheet,
   FileText,
+  LockOpen,
   Mail,
   Printer,
   Share2,
@@ -17,7 +19,10 @@ import {
   exportStyledExcel,
   generatePdfBlob,
   triggerDownload,
+  verifyAndMergeTwoStagePdf,
 } from '../utils/exporters';
+import { saveHybridTxtFile } from '../utils/txtArchive';
+import { OwnerPinModal } from './OwnerPinModal';
 
 interface PrintExportModalProps {
   open: boolean;
@@ -43,12 +48,61 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
   onNotify,
 }) => {
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [mergingPdf, setMergingPdf] = useState(false);
+  const [morningPdfFile, setMorningPdfFile] = useState<File | null>(null);
+  const [morningPdfBytes, setMorningPdfBytes] = useState<ArrayBuffer | null>(null);
+  const [overrideOpen, setOverrideOpen] = useState(false);
+  const [overrideGranted, setOverrideGranted] = useState(false);
   const [lastPdf, setLastPdf] = useState<{ blob: Blob; filename: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const morningPdfInputRef = useRef<HTMLInputElement>(null);
 
   if (!open) return null;
 
   const outletName = settings.branding.outletName;
+
+  const handleMorningFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const buf = await file.arrayBuffer();
+    setMorningPdfFile(file);
+    setMorningPdfBytes(buf);
+    onNotify('info', `PDF Absen Pagi dipilih: ${file.name}`);
+  };
+
+  const handleExportTwoStagePdf = async (allowOverride = overrideGranted) => {
+    setMergingPdf(true);
+    try {
+      const closing = generatePdfBlob(state, settings, printConfig);
+      const merged = await verifyAndMergeTwoStagePdf(
+        closing.blob,
+        morningPdfBytes,
+        state.date,
+        outletName,
+        allowOverride,
+      );
+      setLastPdf({ blob: merged.blob, filename: merged.filename });
+      triggerDownload(merged.blob, merged.filename);
+      onNotify('success', `${merged.message} (${merged.pageCount} halaman)`);
+    } catch (err) {
+      onNotify('error', (err as Error).message);
+    } finally {
+      setMergingPdf(false);
+    }
+  };
+
+  const handleSaveTxt = async () => {
+    try {
+      const res = await saveHybridTxtFile(state, outletName, true);
+      onNotify(
+        'success',
+        `Arsip ringan .txt tersimpan (${res.filename}).`,
+      );
+    } catch (err) {
+      onNotify('error', `Gagal menyimpan .txt: ${(err as Error).message}`);
+    }
+  };
 
   const handleExportPdf = () => {
     try {
@@ -155,43 +209,104 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
 
         <div className="p-5 overflow-y-auto sheet-scroll space-y-5">
           {/* One-Click Export Buttons */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <button
               type="button"
               onClick={handleExportPdf}
-              className="flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold rounded-xl text-white transition-opacity hover:opacity-90 cursor-pointer"
+              className="flex items-center justify-center gap-2 px-3 py-3 text-xs sm:text-sm font-semibold rounded-xl text-white transition-opacity hover:opacity-90 cursor-pointer"
               style={{ backgroundColor: 'var(--brand-primary, #991B1B)' }}
             >
-              <FileText className="w-4 h-4" />
+              <FileText className="w-4 h-4 shrink-0" />
               Export PDF Harian
             </button>
             <button
               type="button"
               disabled={exportingExcel}
               onClick={handleExportExcel}
-              className="flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold rounded-xl bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer"
+              className="flex items-center justify-center gap-2 px-3 py-3 text-xs sm:text-sm font-semibold rounded-xl bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors cursor-pointer"
             >
-              <FileSpreadsheet className="w-4 h-4" />
-              {exportingExcel ? 'Memproses Excel...' : 'Export Excel (.xlsx)'}
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
+              {exportingExcel ? 'Memproses...' : 'Excel (.xlsx)'}
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveTxt}
+              className="flex items-center justify-center gap-2 px-3 py-3 text-xs sm:text-sm font-semibold rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              Arsip .txt Ringan
             </button>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          {/* 2-Stage PDF Verification & Merge Panel */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-slate-900">
+                  Alur PDF 2-Tahap (Gabung Bukti Absen Pagi)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Unggah PDF Tahap 1 (<code className="font-mono">Absen-Pagi-{state.date}.pdf</code>) untuk diverifikasi dan digabung menjadi Laporan Lengkap.
+                </p>
+              </div>
+              {overrideGranted && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Override Admin Aktif
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={morningPdfInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                onChange={handleMorningFilePick}
+              />
+              <button
+                type="button"
+                onClick={() => morningPdfInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {morningPdfFile ? morningPdfFile.name : 'Pilih PDF Absen Pagi'}
+              </button>
+              <button
+                type="button"
+                disabled={mergingPdf}
+                onClick={() => handleExportTwoStagePdf(overrideGranted)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {mergingPdf ? 'Menggabungkan...' : 'Gabung & Cetak Laporan Lengkap'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOverrideOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 cursor-pointer"
+              >
+                <LockOpen className="w-3.5 h-3.5" />
+                Override PIN Admin
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={handleSharePdf}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
             >
-              <Share2 className="w-3.5 h-3.5" />
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
               Bagikan PDF
             </button>
             <button
               type="button"
               onClick={handleEmailPdf}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
             >
-              <Mail className="w-3.5 h-3.5" />
-              Kirim via Email
+              <Mail className="w-3.5 h-3.5 shrink-0" />
+              Email
             </button>
             <button
               type="button"
@@ -199,10 +314,10 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
                 onClose();
                 setTimeout(() => window.print(), 150);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
             >
-              <Printer className="w-3.5 h-3.5" />
-              Cetak Langsung
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              Cetak
             </button>
             <button
               type="button"
@@ -210,10 +325,10 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
                 const fn = downloadVbaBasFile(state.date, outletName);
                 onNotify('success', `Modul VBA diunduh: ${fn}`);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5" />
-              Modul VBA (.bas)
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              VBA (.bas)
             </button>
             {onOpenArchive && (
               <button
@@ -222,10 +337,10 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
                   onClose();
                   onOpenArchive();
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-900 text-slate-900 hover:bg-slate-900 hover:text-white transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-900 text-slate-900 hover:bg-slate-900 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Archive className="w-3.5 h-3.5" />
-                Rekap Mingguan / Bulanan
+                <Archive className="w-3.5 h-3.5 shrink-0" />
+                Rekap Multi-Periode
               </button>
             )}
           </div>
@@ -388,6 +503,17 @@ export const PrintExportModal: React.FC<PrintExportModalProps> = ({
           </div>
         </div>
       </div>
+      <OwnerPinModal
+        open={overrideOpen}
+        existingPinHash={settings.ownerPinHash}
+        targetDate={state.date}
+        onClose={() => setOverrideOpen(false)}
+        onUnlock={(_reason) => {
+          setOverrideOpen(false);
+          setOverrideGranted(true);
+          onNotify('info', 'Override PIN Admin disetujui. Anda dapat mencetak Laporan Lengkap sekarang.');
+        }}
+      />
     </div>
   );
 };

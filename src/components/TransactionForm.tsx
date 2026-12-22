@@ -8,7 +8,7 @@ import {
   Transaction,
   TransactionFnbLine,
 } from '../types';
-import { makeId, recalcTransaction, rp } from '../utils/operations';
+import { makeId, matchGamePackageId, recalcTransaction, rp } from '../utils/operations';
 
 interface TransactionFormProps {
   settings: AppSettings;
@@ -56,8 +56,13 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         setSplitMode(false);
         setSplits([]);
       }
-      setPreset('__custom__');
-      setCustomGameName(editingTx.gameLabel === '-' ? '' : editingTx.gameLabel);
+      const matchedPkgId = matchGamePackageId(editingTx.gameLabel, settings.gamePackages);
+      setPreset(matchedPkgId);
+      setCustomGameName(
+        matchedPkgId === '__custom__' && editingTx.gameLabel !== '-'
+          ? editingTx.gameLabel
+          : '',
+      );
       setGameHours(editingTx.gameHours);
       setGameTotal(editingTx.gameTotal);
       setFnbLines(
@@ -69,7 +74,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         }),
       );
     }
-  }, [editingTx, settings.fnbMenu]);
+  }, [editingTx, settings.fnbMenu, settings.gamePackages]);
 
   const liveFnbTotal = fnbLines.reduce((s, l) => s + l.qty * l.price, 0);
   const liveGrand = (Number(gameTotal) || 0) + liveFnbTotal;

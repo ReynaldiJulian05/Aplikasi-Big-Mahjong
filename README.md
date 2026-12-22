@@ -1,18 +1,19 @@
-# BIG MAHJONG Operasional v4 — Offline PWA & Cloudflare Pages Kit
+# BIG MAHJONG Operasional v5 — All-in-One Offline PWA & Cloudflare Pages Kit
 
-Aplikasi operasional harian kasir & outlet **offline-first (PWA)** yang bisa dijalankan 100% lokal di browser (installable di Android & iPhone) sekaligus siap di-deploy ke **Cloudflare Pages** dengan sinkronisasi sementara (D1/KV + R2) dan notifikasi kapasitas penyimpanan.
+Aplikasi operasional harian kasir & outlet **offline-first (PWA)** yang berjalan 100% lokal di browser (`IndexedDB` + `localStorage`, installable di Android & iPhone) sekaligus siap di-deploy ke **Cloudflare Pages** dengan sinkronisasi sementara (D1/KV + R2) dan notifikasi kapasitas penyimpanan.
 
 ## Mode Penyimpanan
-- **Default (100% Offline Lokal)**: Seluruh data harian, arsip, katalog F&B, paket permainan, branding outlet, dan PIN Owner tersimpan di perangkat (`localStorage`). Aplikasi tidak memanggil `/api/*` saat mode Cloud Sync dimatikan.
+- **Default (100% Offline Lokal)**: Seluruh laporan harian (`reports_txt`), foto terpisah (`photos_blob`), katalog F&B beserta stok harian, paket permainan, branding outlet, dan PIN Owner tersimpan di perangkat (`IndexedDB` + `localStorage` fallback). Aplikasi tidak memanggil `/api/*` saat mode Cloud Sync dimatikan.
 - **Opsional (Cloudflare Pages Temporary Sync)**: Aktifkan toggle **Cloud Sync** di menu **Pengaturan Outlet** setelah Anda men-deploy binding D1/KV dan R2 di Cloudflare Pages.
 
-## Fitur Utama v4
-- **Tanggal Operasional Terkunci + Grace Period (00:00–03:00 WIB)**: Staf hanya bisa mengisi tanggal hari ini. Saat dini hari (00:00–02:59), tersedia pilihan shift kemarin atau hari ini.
-- **Arsip Read-Only & Grafik Tren**: Browse laporan hari sebelumnya dalam mode baca-saja, buka kunci koreksi dengan **PIN Owner** (mencatat `auditLog`), dan pantau grafik tren harian & distribusi metode pembayaran.
-- **Ekspor Rekap Mingguan & Bulanan**: Satu klik ke **PDF Ringkasan Eksekutif** dan **Excel 5 Sheet** (`Ringkasan_Periode`, `Rekap_Harian`, `Semua_Transaksi`, `Rekap_FnB`, `Rekap_Absensi`).
-- **Split Bill & Pembayaran Sebagian**: Satu pelanggan bisa membayar dengan beberapa metode sekaligus (mis. Cash + QRIS) atau DP sebagian, dengan status `LUNAS` / `KURANG BAYAR`.
-- **Lembar Kerja Excel Interaktif**: Navigasi keyboard (`Arrow`, `Enter`, `Escape`, `Ctrl+Z/Y`), drag-and-drop baris, kolom Meja & Catatan, serta tampilan **Kartu** responsif di ponsel.
-- **Notifikasi Storage Penuh**: Banner peringatan kuning saat `>=80%` dan merah saat `>=95%`, disertai tombol **Ekspor & Hapus Data Lama** (30/60/90 hari).
+## Fitur Utama v5
+- **Data Laporan Uang Kas (Buku Kas Harian Terintegrasi)**: Saldo awal otomatis dari saldo akhir hari sebelumnya, tabel mutasi debit/kredit CRUD dengan baris **Omzet Tunai Otomatis** tersinkronisasi, saldo berjalan, setoran owner, dan rekonsiliasi fisik laci (`KLOP`/`LEBIH`/`KURANG`).
+- **Auto-Save Arsip `.txt` Ringan & Rekap Multi-Periode**: Menyimpan file hibrida `BIG-MAHJONG-DATA-YYYY-MM-DD.txt` (ringkasan rapi + blok JSON tanpa Base64 foto). Mendukung import/gabung banyak file `.txt` sekaligus dengan filter **Harian, Mingguan (7H), Bulanan, Tahunan, dan Kustom**.
+- **Alur PDF 2-Tahap (`pdf-lib` offline)**: Tahap 1 cetak **PDF Absen Pagi & Bukti Hadir** bertoken (`BIG-MAHJONG-MORNING-PROOF:YYYY-MM-DD`); Tahap 2 verifikasi & gabung dengan Laporan Penutupan (+ Override PIN Admin darurat) dengan footer `Halaman X / Y` bebas tumpang tindih.
+- **Excel Formula Dinamis (`SUM`, `SUMIF`, `COUNTA`, `IF`)**: Ekspor harian 5 sheet (termasuk `Buku_Kas`) dan ekspor rekap 6 sheet (termasuk `Rekap_Kas`).
+- **Master Menu & Stok F&B + Perbaikan Inti**: Pengaturan stok harian dengan penanda stok menipis, perbaikan penggabungan nama `petugasList` saat absen beruntun, serta sinkronisasi dropdown paket permainan saat edit transaksi.
+- **Tanggal Operasional Terkunci + Grace Period (00:00–03:00 WIB)** & **Arsip Read-Only** dengan PIN Owner & log audit.
+- **Notifikasi Storage Penuh**: Banner peringatan kuning `>=80%` dan merah `>=95%` disertai fitur **Ekspor & Hapus Data Lama**.
 
 ## Panduan Deploy ke Cloudflare Pages
 

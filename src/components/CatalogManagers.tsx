@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { AppSettings, FnbCategory, FnbMenuItem, GamePackage } from '../types';
 import { makeId, rp } from '../utils/operations';
 
 interface CatalogManagersProps {
   settings: AppSettings;
+  fnbSoldMap?: Record<string, number>;
   onUpdatePackages: (pkgs: GamePackage[]) => void;
   onResetPackages: () => void;
   onUpdateFnbMenu: (items: FnbMenuItem[]) => void;
@@ -16,6 +17,7 @@ const FNB_CATEGORIES: FnbCategory[] = ['Minuman', 'Snack', 'Makanan', 'Paket', '
 
 export const CatalogManagers: React.FC<CatalogManagersProps> = ({
   settings,
+  fnbSoldMap = {},
   onUpdatePackages,
   onResetPackages,
   onUpdateFnbMenu,
@@ -34,6 +36,8 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
   const [fnbName, setFnbName] = useState('');
   const [fnbCat, setFnbCat] = useState<FnbCategory>('Minuman');
   const [fnbPrice, setFnbPrice] = useState(10000);
+  const [fnbStock, setFnbStock] = useState(15);
+  const [fnbLowThreshold, setFnbLowThreshold] = useState(5);
 
   const handleAddPackage = () => {
     const trimmed = pkgName.trim();
@@ -70,13 +74,32 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
         name: trimmed,
         cat: fnbCat,
         price: Math.max(0, Number(fnbPrice) || 0),
+        stock: Math.max(0, Math.round(Number(fnbStock) || 0)),
+        lowStockThreshold: Math.max(0, Math.round(Number(fnbLowThreshold) || 0)),
       },
     ];
     onUpdateFnbMenu(next);
     setFnbName('');
     setFnbPrice(10000);
+    setFnbStock(15);
+    setFnbLowThreshold(5);
     onNotify('success', `Menu F&B "${trimmed}" ditambahkan ke daftar.`);
   };
+
+  const handleAdjustStock = (id: string, delta: number) => {
+    onUpdateFnbMenu(
+      settings.fnbMenu.map((m) =>
+        m.id === id ? { ...m, stock: Math.max(0, (m.stock ?? 0) + delta) } : m,
+      ),
+    );
+  };
+
+  const lowStockCount = settings.fnbMenu.filter((item) => {
+    if (typeof item.stock !== 'number') return false;
+    const sold = fnbSoldMap[item.name.toLowerCase()] || 0;
+    const rem = item.stock - sold;
+    return rem <= (item.lowStockThreshold ?? 5);
+  }).length;
 
   const handleDeleteFnb = (id: string, name: string) => {
     onUpdateFnbMenu(settings.fnbMenu.filter((m) => m.id !== id));
@@ -225,13 +248,19 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
           onClick={() => setOpenSection(openSection === 'fnb' ? 'none' : 'fnb')}
           className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors cursor-pointer"
         >
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-bold text-slate-900">
-              B. Kelola Daftar Makanan & Minuman (F&B)
+              B. Master Menu &amp; Stok F&amp;B
             </span>
-            <span className="ml-2 text-xs text-slate-500 font-mono tabular-nums">
+            <span className="text-xs text-slate-500 font-mono tabular-nums">
               {settings.fnbMenu.length} menu
             </span>
+            {lowStockCount > 0 && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {lowStockCount} stok menipis
+              </span>
+            )}
           </div>
           {openSection === 'fnb' ? (
             <ChevronUp className="w-4 h-4 text-slate-500" />
@@ -246,9 +275,9 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
               Tambahkan atau hapus menu F&B sendiri sesuai ketersediaan stok outlet. Perubahan otomatis tersimpan dan langsung muncul di form transaksi maupun lembar kerja Excel.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-4">
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Nama Menu F&B
+                  Nama Menu F&amp;B
                 </label>
                 <input
                   value={fnbName}
@@ -256,18 +285,18 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleAddFnb();
                   }}
-                  placeholder="Contoh: Teh Botol Sosro / Kacang Garuda"
+                  placeholder="Contoh: Teh Botol Sosro"
                   className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-600/20 focus:border-amber-700"
                 />
               </div>
-              <div className="sm:col-span-3">
+              <div className="sm:col-span-2">
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Kategori
                 </label>
                 <select
                   value={fnbCat}
                   onChange={(e) => setFnbCat(e.target.value as FnbCategory)}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-600/20"
+                  className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-600/20"
                 >
                   {FNB_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -276,9 +305,9 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
                   ))}
                 </select>
               </div>
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-2">
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Harga Satuan (Rp)
+                  Harga (Rp)
                 </label>
                 <input
                   type="number"
@@ -286,7 +315,31 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
                   step={500}
                   value={fnbPrice}
                   onChange={(e) => setFnbPrice(Number(e.target.value) || 0)}
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg font-mono tabular-nums"
+                  className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg font-mono tabular-nums"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Stok Awal
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={fnbStock}
+                  onChange={(e) => setFnbStock(Number(e.target.value) || 0)}
+                  className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg font-mono tabular-nums"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Batas Menipis
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={fnbLowThreshold}
+                  onChange={(e) => setFnbLowThreshold(Number(e.target.value) || 0)}
+                  className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg font-mono tabular-nums"
                 />
               </div>
             </div>
@@ -314,32 +367,91 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
                 Belum ada menu F&B tersimpan. Tambahkan menu baru di atas.
               </p>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 divide-y md:divide-y-0 border-t border-slate-100 pt-2">
-                {settings.fnbMenu.map((item) => (
-                  <div
-                    key={item.id}
-                    className="py-2 flex items-center justify-between gap-2 text-xs border-b border-slate-100"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-800 truncate">{item.name}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {item.cat} ·{' '}
-                        <span className="font-mono tabular-nums text-slate-700">
-                          {rp(item.price)}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 border-t border-slate-100 pt-2">
+                {settings.fnbMenu.map((item) => {
+                  const sold = fnbSoldMap[item.name.toLowerCase()] || 0;
+                  const baseStock = typeof item.stock === 'number' ? item.stock : 0;
+                  const remaining = baseStock - sold;
+                  const threshold = item.lowStockThreshold ?? 5;
+                  const isLow = typeof item.stock === 'number' && remaining <= threshold;
+                  const isEmpty = typeof item.stock === 'number' && remaining <= 0;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`py-2.5 flex items-center justify-between gap-2 text-xs border-b border-slate-100 ${
+                        isEmpty ? 'bg-red-50/50 -mx-2 px-2 rounded' : isLow ? 'bg-amber-50/50 -mx-2 px-2 rounded' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-800 truncate flex items-center gap-1.5">
+                          <span className="truncate">{item.name}</span>
+                          {isLow && (
+                            <AlertTriangle
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isEmpty ? 'text-red-600' : 'text-amber-600'
+                              }`}
+                            />
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-1.5">
+                          <span>{item.cat}</span>
+                          <span>·</span>
+                          <span className="font-mono tabular-nums text-slate-700">
+                            {rp(item.price)}
+                          </span>
+                          {typeof item.stock === 'number' && (
+                            <>
+                              <span>·</span>
+                              <span
+                                className={`font-mono tabular-nums font-semibold ${
+                                  isEmpty
+                                    ? 'text-red-700'
+                                    : isLow
+                                      ? 'text-amber-700'
+                                      : 'text-emerald-700'
+                                }`}
+                              >
+                                Sisa {remaining}
+                                {sold > 0 ? ` (terjual ${sold})` : ''}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustStock(item.id, -1)}
+                          aria-label={`Kurangi stok ${item.name}`}
+                          className="p-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="w-7 text-center font-mono text-[11px] tabular-nums font-semibold text-slate-800">
+                          {item.stock ?? 0}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustStock(item.id, 1)}
+                          aria-label={`Tambah stok ${item.name}`}
+                          className="p-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFnb(item.id, item.name)}
+                          aria-label={`Hapus menu F&B ${item.name}`}
+                          className="ml-1 p-1 text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                          title="Hapus menu"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteFnb(item.id, item.name)}
-                      aria-label={`Hapus menu F&B ${item.name}`}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50 rounded shrink-0 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Hapus
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
