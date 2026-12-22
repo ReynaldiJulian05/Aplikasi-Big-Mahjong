@@ -35,6 +35,7 @@ Aplikasi operasional harian kasir & outlet **offline-first (PWA)** yang berjalan
    ```bash
    npx wrangler pages deploy dist
    ```
+   > **Penting (Dashboard Cloudflare Git Integration):** Pastikan kolom **Deploy command** diisi `npx wrangler pages deploy dist` (bukan `npx wrangler deploy`). Jika Anda sengaja memakai **Cloudflare Workers Static Assets** tanpa folder `/functions/api/*`, gunakan `npx wrangler deploy --assets=./dist`.
 7. *(Opsional)* Lindungi endpoint API dengan secret token:
    ```bash
    npx wrangler pages secret put API_ACCESS_TOKEN
