@@ -1,9 +1,15 @@
-# Cloudflare Pages configuration template for BIG MAHJONG Operasional v4
-# Deploy with: npx wrangler pages deploy dist
+# Cloudflare Workers + Static Assets configuration for BIG MAHJONG Operasional v5
+# Compatible with Cloudflare's default deploy command: npx wrangler deploy
 
 name = "big-mahjong-operasional"
-pages_build_output_dir = "dist"
+main = "worker/index.js"
 compatibility_date = "2025-02-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
 
 [vars]
 STORAGE_LIMIT_MB = "500"

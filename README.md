@@ -31,14 +31,14 @@ Aplikasi operasional harian kasir & outlet **offline-first (PWA)** yang berjalan
 3. Buka `wrangler.toml`, uncomment blok `[[d1_databases]]` (atau `[[kv_namespaces]]`) dan `[[r2_buckets]]`, lalu isi ID resource Anda.
 4. Atur batas kapasitas sementara (`STORAGE_LIMIT_MB`, default `500`) dan masa simpan (`RETENTION_DAYS`, default `90`).
 5. Untuk R2, aktifkan **Object Lifecycle Rule** di Dashboard Cloudflare R2 agar objek di prefix `photos/` otomatis terhapus setelah 90 hari.
-6. Deploy ke Cloudflare Pages:
+6. Deploy ke Cloudflare (Workers + Static Assets — otomatis kompatibel dengan Git integration `npx wrangler deploy`):
    ```bash
-   npx wrangler pages deploy dist
+   npx wrangler deploy
    ```
-   > **Penting (Dashboard Cloudflare Git Integration):** Pastikan kolom **Deploy command** diisi `npx wrangler pages deploy dist` (bukan `npx wrangler deploy`). Jika Anda sengaja memakai **Cloudflare Workers Static Assets** tanpa folder `/functions/api/*`, gunakan `npx wrangler deploy --assets=./dist`.
+   > **Catatan:** Entrypoint `worker/index.js` otomatis melayani folder `dist/` (PWA) sekaligus meneruskan seluruh endpoint `/api/*` ke handler di `functions/api/`.
 7. *(Opsional)* Lindungi endpoint API dengan secret token:
    ```bash
-   npx wrangler pages secret put API_ACCESS_TOKEN
+   npx wrangler secret put API_ACCESS_TOKEN
    ```
 
 ## Endpoint Functions
