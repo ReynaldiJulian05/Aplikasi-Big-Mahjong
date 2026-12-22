@@ -1,0 +1,1540 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#9e0000">
+<title>BIG MAHJONG — Absensi, Checklist &amp; Penutupan Omzet v3</title>
+<style>
+:root{
+  --red:#a80000;--red-dark:#7d0000;--gold:#f2bd43;--gold-soft:#fff7e0;
+  --ink:#1f1f1f;--muted:#6d5a5a;--bg:#f4f2f2;--line:#ead7d7;--white:#ffffff;
+  --ok:#147a3d;--ok-bg:#e7f6ed;--warn:#b30000;--warn-bg:#fdecec;--dark:#222222;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",Arial,sans-serif}
+header{background:linear-gradient(135deg,var(--red-dark),var(--red));color:var(--white);padding:18px max(16px,calc((100% - 960px)/2));border-bottom:5px solid var(--gold)}
+.brand{font-size:clamp(24px,5.5vw,36px);font-weight:900;letter-spacing:.6px}
+.sub{color:var(--gold);font-size:12px;font-weight:700;letter-spacing:1.8px;margin-top:2px}
+main{max-width:960px;margin:16px auto;padding:0 12px 36px}
+.panel{background:var(--white);border-radius:14px;padding:18px;margin-bottom:15px;box-shadow:0 2px 10px rgba(0,0,0,.06);border:1px solid #efe4e4}
+h2{margin:0 0 12px;color:var(--red);font-size:18px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h3{margin:0 0 10px;color:var(--red-dark);font-size:15px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.hint{font-size:13px;color:var(--muted);margin:-4px 0 10px}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}
+.tab{border:2px solid var(--red);background:var(--white);color:var(--red);border-radius:10px;padding:11px 8px;font-weight:700;font-size:14px;cursor:pointer;transition:.15s}
+.tab.active{background:var(--red);color:var(--white)}
+.tab-pane{display:none}.tab-pane.active{display:block}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.field label{display:block;font-weight:700;font-size:13px;margin-bottom:4px;color:#3a2b2b}
+.field input,.field select,.field textarea{width:100%;padding:10px 11px;border:1px solid #d5bdbd;border-radius:8px;font:inherit;background:#fff}
+.field input:focus,.field select:focus{outline:2px solid rgba(168,0,0,.2);border-color:var(--red)}
+.btn{border:0;border-radius:9px;padding:11px 14px;font-weight:700;font-size:14px;cursor:pointer;background:var(--red);color:var(--white);display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:.15s}
+.btn:hover{filter:brightness(1.06)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.secondary{background:var(--dark);color:var(--white)}
+.btn.gold{background:var(--gold);color:#222}
+.btn.green{background:#128c4e;color:#fff}
+.btn.outline{background:#fff;color:var(--red);border:1.5px solid var(--red)}
+.btn.sm{padding:6px 10px;font-size:12px;border-radius:7px}
+.btn.xs{padding:4px 8px;font-size:11px;border-radius:6px}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
+.notice{background:var(--gold-soft);border-left:4px solid var(--gold);padding:10px 12px;border-radius:7px;font-size:13px;margin-top:10px}
+.custom-box{background:#fff8f8;border:1px dashed #d69d9d;border-radius:10px;padding:12px;margin-top:10px}
+.kpi-card{background:#faf6f6;border:1px solid var(--line);border-radius:10px;padding:12px}
+.kpi-card small{display:block;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-weight:700}
+.kpi-card strong{display:block;font-size:18px;color:var(--red);margin-top:3px}
+.kpi-card.ok{background:var(--ok-bg);border-color:#b7dfc6}.kpi-card.ok strong{color:var(--ok)}
+.kpi-card.warn{background:var(--warn-bg);border-color:#f3bcbc}.kpi-card.warn strong{color:var(--warn)}
+.progress{height:10px;background:#f0dcdc;border-radius:20px;overflow:hidden;margin:8px 0}
+.bar{height:100%;background:var(--red);width:0%;transition:width .2s}
+.count{font-size:13px;color:var(--muted);margin-bottom:8px}
+.group{border:1px solid var(--line);border-radius:11px;padding:12px;margin-top:10px}
+.check-row{display:flex;gap:10px;align-items:center;padding:8px 2px;border-bottom:1px solid #f5e9e9}
+.check-row:last-child{border:0}
+.check-row label{display:flex;gap:10px;align-items:flex-start;flex:1;cursor:pointer}
+.check-row input[type="checkbox"]{width:20px;height:20px;accent-color:var(--red);flex-shrink:0;margin:1px 0 0}
+.add-inline{display:flex;gap:8px;margin-top:10px}
+.add-inline input{flex:1;padding:9px 11px;border:1px solid #d5bdbd;border-radius:8px;font:inherit}
+.pkg-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.pkg-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;background:#fff;border:1px solid var(--line);border-radius:8px;font-size:13px}
+.table-wrap{overflow-x:auto;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 9px;border-bottom:1px solid #eedede;text-align:left;vertical-align:top}
+th{background:#f9efef;color:var(--red-dark);font-weight:700;white-space:nowrap}
+td.num,th.num{text-align:right;white-space:nowrap}
+.badge{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}
+.badge.warn{background:var(--warn-bg);color:var(--warn)}
+.badge.gold{background:var(--gold-soft);color:#8a5d00}
+.fnb-row{display:grid;grid-template-columns:2fr 70px 110px auto;gap:6px;align-items:center;margin-bottom:7px}
+.photo-zone{border:2px dashed #d6a2a2;border-radius:11px;padding:14px;background:#fffafa}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:10px;margin-top:12px}
+.photo{border:1px solid var(--line);border-radius:10px;padding:7px;background:#fff;position:relative}
+.photo img{width:100%;height:125px;object-fit:cover;border-radius:7px;display:block}
+.photo small{display:block;font-size:11px;color:var(--muted);margin:5px 0 6px;line-height:1.3}
+.photo .p-btns{display:flex;gap:5px}
+.photo .p-btns button{flex:1;padding:6px;font-size:11px;border-radius:6px}
+.wa-box{width:100%;min-height:170px;font-family:Consolas,monospace;font-size:12.5px;padding:10px;border:1px solid #d5bdbd;border-radius:8px;background:#fcfcfc;resize:vertical}
+.sop details,details.mgr{border-bottom:1px solid #eee;padding:10px 0}
+.sop summary,details.mgr summary{font-weight:700;color:var(--red);cursor:pointer}
+.sop ul{padding-left:20px;margin:7px 0}.sop li{margin:4px 0}
+footer{text-align:center;background:var(--dark);color:var(--white);padding:16px;font-weight:700;font-size:13px}
+footer span{color:var(--gold)}
+.hidden-input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+@media(max-width:680px){
+  .grid-2,.grid-3,.grid-4{grid-template-columns:1fr}
+  .tabs{grid-template-columns:1fr}
+  .fnb-row{grid-template-columns:1fr 68px 100px auto}
+  .add-inline{flex-direction:column}
+  .actions .btn{flex:1 1 48%}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">BIG MAHJONG</div>
+  <div class="sub">SISTEM ABSENSI · CHECKLIST CUSTOM · PENUTUPAN OMZET &amp; KAS</div>
+</header>
+
+<main>
+  <!-- IDENTITAS LAPORAN -->
+  <section class="panel">
+    <h2>Identitas Operasional Harian</h2>
+    <div class="grid-3">
+      <div class="field">
+        <label for="reportDate">Tanggal Operasional</label>
+        <input id="reportDate" type="date">
+      </div>
+      <div class="field">
+        <label for="petugasList">Petugas Bertugas (pisahkan koma)</label>
+        <input id="petugasList" placeholder="Contoh: Winda, Tati">
+      </div>
+      <div class="field">
+        <label for="adminName">Admin / Penanggung Jawab</label>
+        <input id="adminName" placeholder="Nama admin / supervisor">
+      </div>
+    </div>
+    <div class="notice">
+      Tanggal operasional bisa disesuaikan jika penutupan lewat pukul 00:00 WIB. Paket permainan custom dan item checklist custom tersimpan permanen di perangkat untuk dipakai setiap hari.
+    </div>
+  </section>
+
+  <!-- NAVIGASI TAB -->
+  <div class="tabs">
+    <button class="tab active" data-tab="tabAbsen" onclick="switchTab('tabAbsen',this)">1. Absensi &amp; Buka Toko</button>
+    <button class="tab" data-tab="tabClosing" onclick="switchTab('tabClosing',this)">2. Omzet &amp; Penutupan</button>
+    <button class="tab" data-tab="tabFoto" onclick="switchTab('tabFoto',this)">3. Kirim Foto &amp; SOP</button>
+  </div>
+
+  <!-- ================= TAB 1: ABSENSI & BUKA TOKO ================= -->
+  <div id="tabAbsen" class="tab-pane active">
+    <section class="panel">
+      <h2>
+        Absensi Karyawan
+        <button class="btn sm outline" type="button" onclick="getGeoLocation()">📍 Ambil Lokasi GPS</button>
+      </h2>
+      <p class="hint" id="geoInfo">Lokasi belum diambil (opsional sebagai bukti absensi di lokasi toko).</p>
+      <div class="grid-4">
+        <div class="field"><label for="empName">Nama Karyawan</label><input id="empName" placeholder="Contoh: Winda"></div>
+        <div class="field">
+          <label for="empRole">Peran</label>
+          <select id="empRole">
+            <option>Staff / Kasir</option>
+            <option>Staff Operasional</option>
+            <option>Admin / Supervisor</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="empShift">Waktu Shift</label>
+          <select id="empShift" onchange="toggleCustomShift()">
+            <option value="Full Shift">Full Shift</option>
+            <option value="Shift Pagi / Buka">Shift Pagi / Buka</option>
+            <option value="Shift Malam / Tutup">Shift Malam / Tutup</option>
+            <option value="Custom">Shift Custom (Atur Jam Sendiri)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="empStatus">Status</label>
+          <select id="empStatus">
+            <option>Hadir</option>
+            <option>Terlambat</option>
+            <option>Izin</option>
+            <option>Sakit</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- BAGIAN SHIFT CUSTOM (DARI JAM - SAMPAI JAM) -->
+      <div id="customShiftBox" class="custom-box" style="display:none">
+        <div class="grid-2">
+          <div class="field">
+            <label for="shiftStart">Shift Custom — Dari Jam</label>
+            <input id="shiftStart" type="time" value="10:00">
+          </div>
+          <div class="field">
+            <label for="shiftEnd">Shift Custom — Sampai Jam</label>
+            <input id="shiftEnd" type="time" value="18:00">
+          </div>
+        </div>
+      </div>
+
+      <div class="actions" style="margin-top:10px">
+        <button class="btn" type="button" onclick="addAttendance()">+ Catat Absen Masuk Sekarang</button>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Nama</th><th>Peran</th><th>Shift</th><th>Masuk</th><th>Pulang</th><th>Status</th><th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="attendanceBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>
+        Checklist Pagi / Buka Toko
+        <button class="btn xs outline" type="button" onclick="resetChecklistDefault('Buka')">Reset Default</button>
+      </h2>
+      <div class="progress"><div class="bar" id="barBuka"></div></div>
+      <div class="count" id="countBuka">0 dari 0 selesai</div>
+      <div id="listBuka" class="group"></div>
+      <div class="add-inline">
+        <input id="newCheckBuka" placeholder="Tambah checklist pagi custom (misal: Cek suhu AC & ruang VIP)">
+        <button class="btn sm" type="button" onclick="addCustomChecklist('Buka')">+ Tambah Checklist Pagi</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= TAB 2: OMZET & PENUTUPAN ================= -->
+  <div id="tabClosing" class="tab-pane">
+    <section class="panel">
+      <h2>
+        Input Transaksi Pelanggan (Permainan &amp; F&amp;B)
+        <button class="btn sm gold" type="button" onclick="loadSampleDec20()">✨ Muat Contoh 20 Des 2026</button>
+      </h2>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="custName">Nama Pelanggan *</label>
+          <input id="custName" placeholder="Contoh: Kak Marissa / Mr Polo">
+        </div>
+        <div class="field">
+          <label for="payMethod">Metode Pembayaran *</label>
+          <select id="payMethod">
+            <option value="Cash">Cash</option>
+            <option value="QRIS EDC BCA">QRIS EDC BCA</option>
+            <option value="Kartu Debit">Kartu Debit</option>
+            <option value="Transfer Bank">Transfer Bank</option>
+            <option value="Belum Dicatat">Belum Dicatat</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="group">
+        <h3>A. Omzet Permainan (Harga Bisa Diisi Custom)</h3>
+        <div class="grid-3">
+          <div class="field">
+            <label for="gamePreset">Pilih Paket Permainan</label>
+            <select id="gamePreset" onchange="applyGamePreset()"></select>
+          </div>
+          <div class="field">
+            <label for="gameHours">Durasi (Jam)</label>
+            <input id="gameHours" type="number" min="0" step="0.5" value="0" oninput="recalcGamePrice()">
+          </div>
+          <div class="field">
+            <label for="gameTotal">Total Harga Permainan (Rp — Custom)</label>
+            <input id="gameTotal" type="number" min="0" step="1000" value="0" placeholder="Isi harga sendiri">
+          </div>
+        </div>
+        <div class="field" id="customGameNameWrap" style="display:none;margin-top:8px">
+          <label for="customGameName">Nama Paket Custom (Opsional)</label>
+          <input id="customGameName" placeholder="Contoh: Paket Promo Malam / Turnamen">
+        </div>
+
+        <!-- FORMAT KELOLA & SIMPAN PAKET PERMAINAN (TAMBAH / HAPUS) -->
+        <details class="mgr" style="margin-top:10px;border-top:1px dashed var(--line);border-bottom:0;padding-bottom:0">
+          <summary>⚙️ Kelola &amp; Simpan Daftar Paket Permainan (Tambah / Hapus)</summary>
+          <div class="custom-box">
+            <p class="hint" style="margin-top:0">Tambahkan format paket baru agar muncul di pilihan atas. Kosongkan atau isi <b>0</b> pada Harga Default jika ingin harga selalu diisi manual oleh kasir.</p>
+            <div class="grid-4">
+              <div class="field">
+                <label for="newPkgName">Nama Paket *</label>
+                <input id="newPkgName" placeholder="Contoh: Paket Begadang">
+              </div>
+              <div class="field">
+                <label for="newPkgMode">Tipe Hitungan</label>
+                <select id="newPkgMode">
+                  <option value="flat">Harga Paket Tetap</option>
+                  <option value="hourly">Harga Per Jam</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="newPkgHours">Durasi Default (Jam)</label>
+                <input id="newPkgHours" type="number" min="0" step="0.5" value="2">
+              </div>
+              <div class="field">
+                <label for="newPkgPrice">Harga Default (Rp, 0 = Custom)</label>
+                <input id="newPkgPrice" type="number" min="0" step="1000" value="0" placeholder="0 = Isi sendiri">
+              </div>
+            </div>
+            <div class="actions" style="margin-top:10px">
+              <button class="btn sm" type="button" onclick="addGamePackage()">+ Simpan Paket ke Daftar</button>
+              <button class="btn sm outline" type="button" onclick="resetPackagesDefault()">Reset Paket Default</button>
+            </div>
+            <div class="pkg-list" id="pkgManagerList"></div>
+          </div>
+        </details>
+      </div>
+
+      <div class="group">
+        <h3>B. Penjualan Makanan &amp; Minuman (F&amp;B)</h3>
+        <div id="fnbContainer"></div>
+        <div class="actions" style="margin-top:8px">
+          <button class="btn sm outline" type="button" onclick="addFnbRow()">+ Tambah Item F&amp;B</button>
+        </div>
+      </div>
+
+      <div class="actions" style="margin-top:12px">
+        <button class="btn" type="button" id="saveTxBtn" onclick="saveTransaction()">💾 Simpan Transaksi Pelanggan</button>
+        <button class="btn secondary" type="button" onclick="resetTxForm()">Reset Form</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Daftar Transaksi &amp; Ringkasan Omzet</h2>
+      <div class="grid-4" id="kpiGrid">
+        <div class="kpi-card"><small>Total Pelanggan</small><strong id="kpiCust">0</strong></div>
+        <div class="kpi-card"><small>Total Jam Bermain</small><strong id="kpiHours">0 jam</strong></div>
+        <div class="kpi-card"><small>Omzet Permainan</small><strong id="kpiGame">Rp0</strong></div>
+        <div class="kpi-card"><small>Omzet F&amp;B</small><strong id="kpiFnb">Rp0</strong></div>
+      </div>
+      <div class="grid-2" style="margin-top:10px">
+        <div class="kpi-card ok"><small>GRAND TOTAL OMZET HARI INI</small><strong id="kpiGrand">Rp0</strong></div>
+        <div class="kpi-card"><small>Rekap Metode Pembayaran</small><div id="payBreakdown" style="font-size:12.5px;margin-top:4px;line-height:1.5">Belum ada transaksi.</div></div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>Pelanggan</th><th>Permainan</th><th class="num">Jam</th><th>F&amp;B</th><th class="num">Subtotal</th><th>Metode</th><th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="txBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Rekonsiliasi Kas Laci (Closing)</h2>
+      <div class="grid-3">
+        <div class="field">
+          <label for="cashModal">Modal Awal / Petty Cash (Rp)</label>
+          <input id="cashModal" type="number" min="0" step="1000" value="200000" oninput="saveCashAndRender()">
+        </div>
+        <div class="field">
+          <label for="cashExpense">Pengeluaran Kas Operasional (Rp)</label>
+          <input id="cashExpense" type="number" min="0" step="1000" value="0" oninput="saveCashAndRender()">
+        </div>
+        <div class="field">
+          <label for="cashActual">Uang Fisik Dihitung di Laci (Rp)</label>
+          <input id="cashActual" type="number" min="0" step="1000" value="0" oninput="saveCashAndRender()">
+        </div>
+      </div>
+      <div class="field" style="margin-top:8px">
+        <label for="cashNote">Catatan Pengeluaran / Selisih Kas</label>
+        <input id="cashNote" placeholder="Contoh: Beli es batu Rp10.000, selebihnya klop" oninput="saveCashAndRender()">
+      </div>
+      <div class="grid-3" style="margin-top:10px">
+        <div class="kpi-card"><small>Pemasukan Tunai (Cash)</small><strong id="rekonCashIn">Rp0</strong></div>
+        <div class="kpi-card"><small>Kas Seharusnya di Laci</small><strong id="rekonExpected">Rp0</strong></div>
+        <div class="kpi-card" id="rekonDiffBox"><small>Selisih Kas (Fisik - Seharusnya)</small><strong id="rekonDiff">Rp0</strong></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>
+        Checklist Penutupan / Tutup Toko
+        <button class="btn xs outline" type="button" onclick="resetChecklistDefault('Tutup')">Reset Default</button>
+      </h2>
+      <div class="progress"><div class="bar" id="barTutup"></div></div>
+      <div class="count" id="countTutup">0 dari 0 selesai</div>
+      <div id="listTutup" class="group"></div>
+      <div class="add-inline">
+        <input id="newCheckTutup" placeholder="Tambah checklist penutupan custom (misal: Kunci pintu belakang & cek CCTV)">
+        <button class="btn sm" type="button" onclick="addCustomChecklist('Tutup')">+ Tambah Checklist Tutup</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Format Laporan WhatsApp (Siap Kirim)</h2>
+      <textarea id="waPreview" class="wa-box" readonly></textarea>
+      <div class="actions" style="margin-top:10px">
+        <button class="btn green" type="button" onclick="copyWaText()">📋 Salin Teks WA</button>
+        <button class="btn secondary" type="button" onclick="openWhatsApp()">💬 Buka di WhatsApp</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= TAB 3: FOTO & SOP ================= -->
+  <div id="tabFoto" class="tab-pane">
+    <section class="panel">
+      <h2>Dokumentasi &amp; Kirim Foto</h2>
+      <p class="hint">Foto otomatis diberi watermark waktu, tanggal, sesi, dan petugas. Pilih kamera langsung atau banyak foto sekaligus dari galeri.</p>
+
+      <div class="photo-zone">
+        <div class="field" style="max-width:300px;margin-bottom:10px">
+          <label for="photoCategory">Kategori Foto</label>
+          <select id="photoCategory">
+            <option value="Buka Toko">Kondisi Buka Toko</option>
+            <option value="Tutup Toko">Kondisi Tutup Toko</option>
+            <option value="Absensi">Selfie / Bukti Absensi</option>
+            <option value="Kas & EDC">Bukti Settlement EDC / Kas</option>
+          </select>
+        </div>
+
+        <input id="camInput" class="hidden-input" type="file" accept="image/*" capture="environment">
+        <input id="galInput" class="hidden-input" type="file" accept="image/*" multiple>
+
+        <div class="actions">
+          <button class="btn" type="button" onclick="document.getElementById('camInput').click()">📷 Ambil Foto Kamera</button>
+          <button class="btn outline" type="button" onclick="document.getElementById('galInput').click()">🖼️ Pilih dari Galeri (Banyak)</button>
+          <button class="btn green" type="button" id="sendAllPhotosBtn" onclick="shareAllPhotos()" disabled>📤 Kirim Semua Foto</button>
+        </div>
+        <p class="hint" id="photoStatus" style="margin-top:8px;margin-bottom:0"></p>
+      </div>
+
+      <div class="photos" id="photosGrid"></div>
+    </section>
+
+    <section class="panel sop">
+      <h2>Referensi SOP di HP</h2>
+      <details open><summary>1. Kebersihan — Sebelum Buka</summary><ul><li>Lap meja sampai kering.</li><li>Susun 144 tile per set.</li><li>Cek toilet &amp; ganti plastik sampah.</li><li>Isi air panas penuh &amp; cek stok Mineral, Snack, Pop Mie.</li></ul></details>
+      <details><summary>Kebersihan — Saat Main</summary><ul><li>Setiap pergantian player, langsung bersihkan meja.</li><li>Buang bungkus makanan/minuman dan cup Pop Mie.</li><li>Pel tumpahan langsung.</li></ul></details>
+      <details><summary>Kebersihan — Setelah Tutup</summary><ul><li>Buang semua sampah &amp; pel lantai.</li><li>Pastikan set tile lengkap (144 per set).</li><li>Matikan AC &amp; lampu.</li><li>Rekap omzet, cek kas fisik, lalu kirim foto &amp; laporan ke grup WhatsApp.</li></ul></details>
+      <details><summary>Larangan</summary><ul><li>Dilarang makan di meja mahjong.</li><li>Dilarang lap tile pakai air.</li><li>Jangan membiarkan sampah menumpuk.</li></ul></details>
+      <details><summary>2. Pelayanan — 3S (Senyum, Sapa, Antar)</summary><ul><li><b>Datang:</b> "Selamat datang di Big Mahjong, Ko/Ci. Mau main berapa orang?" Lalu antarkan ke meja.</li><li><b>Komplain:</b> Jangan debat. Langsung ganti set tile baru: "Maaf ya Ko, saya ganti."</li><li><b>Pulang:</b> Hitung di depan customer. "Makasih ya Ko, ditunggu lagi mainnya. Hati-hati di jalan."</li></ul></details>
+      <details><summary>3. Penawaran — Wajib Nawarin</summary><ul><li><b>Pas datang:</b> Tawarkan snack/minuman.</li><li><b>21.00–22.00:</b> Tawarkan Pop Mie Ayam Bawang / Pedas Dower.</li><li><b>Paket begadang Rp30.000:</b> Pop Mie + mineral + kacang.</li><li>Tawarkan maksimal 2 kali. Jangan dipaksa. Mie dimakan di meja makan.</li></ul></details>
+    </section>
+  </div>
+
+  <!-- PANEL EXPORT UTAMA -->
+  <section class="panel">
+    <h2>Export &amp; Kirim Laporan Lengkap</h2>
+    <div class="actions">
+      <button class="btn" type="button" onclick="exportPDF()">📄 Export PDF Lengkap</button>
+      <button class="btn green" type="button" onclick="exportExcel()">📊 Convert ke Excel (.xlsx)</button>
+      <button class="btn secondary" type="button" id="sharePdfBtn" onclick="shareGeneratedPdf()" disabled>📤 Bagikan PDF</button>
+      <button class="btn gold" type="button" id="emailPdfBtn" onclick="emailGeneratedPdf()" disabled>✉️ Kirim via Email</button>
+    </div>
+    <p class="hint" id="exportStatus" style="margin-top:8px;margin-bottom:0" aria-live="polite"></p>
+  </section>
+</main>
+
+<footer>BIG MAHJONG <span>· Bersih = Hoki Lancar · Sistem Operasional v3</span></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<script>
+const DEFAULT_PACKAGES = [
+  {id:'pkg_hh', name:'Happy Hour Weekend 2 Jam', mode:'flat', defaultHours:2, defaultPrice:0},
+  {id:'pkg_reg', name:'Meja Regular', mode:'hourly', defaultHours:1, defaultPrice:0},
+  {id:'pkg_vip', name:'Meja VIP', mode:'hourly', defaultHours:1, defaultPrice:0}
+];
+
+const DEFAULT_TASKS = {
+  Buka: [
+    'Meja & 144 tile per set bersih dan kering',
+    'Toilet bersih & plastik sampah sudah diganti',
+    'Air panas penuh & peralatan siap',
+    'Stok Mineral, Snack, Pop Mie lengkap',
+    'Modal awal (Petty Cash) & mesin EDC siap'
+  ],
+  Tutup: [
+    'Sampah dibuang & lantai dipel bersih',
+    'Set tile lengkap (144 per set) & meja rapi',
+    'AC, lampu, dan perangkat listrik mati',
+    'Rekap omzet & hitung uang fisik laci selesai',
+    'Foto ruangan & laporan terkirim ke grup WA'
+  ]
+};
+
+const FNB_MENU = [
+  {name:'Le Minerale', price:5000, cat:'Minuman'},
+  {name:'Coca Cola', price:8000, cat:'Minuman'},
+  {name:'Taro Net', price:15000, cat:'Snack'},
+  {name:'Chocolate Cheezy Coin', price:22000, cat:'Snack'},
+  {name:'Spesial Cheezy Coin', price:22000, cat:'Snack'},
+  {name:'Bir Guinness Can', price:35000, cat:'Minuman'},
+  {name:'Pop Mie Ayam Bawang / Pedas', price:15000, cat:'Makanan'},
+  {name:'Paket Begadang (Pop Mie+Mineral+Kacang)', price:30000, cat:'Paket'},
+  {name:'Item Lainnya (Ketik Sendiri)', price:0, cat:'Lainnya'}
+];
+
+const SETTINGS_KEY = 'bigmahjong_v3_settings';
+let settings = loadSettings();
+
+let state = {
+  date: '',
+  petugas: '',
+  admin: '',
+  geo: '',
+  attendance: [],
+  checks: {Buka: {}, Tutup: {}},
+  transactions: [],
+  cash: {modal: 200000, expense: 0, actual: 0, note: ''},
+  photos: []
+};
+let editingTxIndex = -1;
+let lastPdfBlob = null;
+let lastPdfName = '';
+
+function cloneDefaultSettings(){
+  return {
+    gamePackages: DEFAULT_PACKAGES.map(p=>({...p})),
+    tasks: {Buka: [...DEFAULT_TASKS.Buka], Tutup: [...DEFAULT_TASKS.Tutup]}
+  };
+}
+function loadSettings(){
+  try{
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if(raw){
+      const p = JSON.parse(raw);
+      return {
+        gamePackages: Array.isArray(p.gamePackages) ? p.gamePackages : cloneDefaultSettings().gamePackages,
+        tasks: {
+          Buka: (p.tasks && Array.isArray(p.tasks.Buka)) ? p.tasks.Buka : [...DEFAULT_TASKS.Buka],
+          Tutup: (p.tasks && Array.isArray(p.tasks.Tutup)) ? p.tasks.Tutup : [...DEFAULT_TASKS.Tutup]
+        }
+      };
+    }
+  }catch(e){}
+  return cloneDefaultSettings();
+}
+function saveSettings(){
+  try{ localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }catch(e){}
+}
+
+function todayISO(){
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
+}
+function rp(n){ return 'Rp' + (Number(n)||0).toLocaleString('id-ID'); }
+function numStr(n){ return (Number(n)||0).toLocaleString('id-ID'); }
+function formatIndoDate(iso){
+  if(!iso) return '-';
+  const [y,m,d] = iso.split('-').map(Number);
+  const dt = new Date(y, m-1, d);
+  const hari = ['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'][dt.getDay()];
+  const bln = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'][m-1];
+  return `${hari}, ${d} ${bln} ${y}`;
+}
+function cleanAscii(str){
+  return String(str||'').replace(/[^\x20-\x7E\u00A0-\u00FF]/g, '').trim();
+}
+function escapeHtml(s){
+  return String(s||'').replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+function storageKey(dateStr){ return 'bigmahjong_v3_' + dateStr; }
+
+function saveState(){
+  const key = storageKey(state.date);
+  try{
+    localStorage.setItem(key, JSON.stringify(state));
+  }catch(err){
+    const slim = {...state, photos: []};
+    try{ localStorage.setItem(key, JSON.stringify(slim)); }catch(e){}
+    document.getElementById('photoStatus').textContent = 'Peringatan: Memori browser penuh. Data transaksi tetap aman, segera Export PDF atau Kirim Foto.';
+  }
+}
+
+function loadStateForDate(dateStr){
+  state.date = dateStr;
+  const raw = localStorage.getItem(storageKey(dateStr));
+  if(raw){
+    try{
+      const parsed = JSON.parse(raw);
+      state = Object.assign({
+        date: dateStr, petugas:'', admin:'', geo:'',
+        attendance:[], checks:{Buka:{},Tutup:{}}, transactions:[],
+        cash:{modal:200000,expense:0,actual:0,note:''}, photos:[]
+      }, parsed);
+      // Migrasi aman jika checks masih berbentuk array
+      ['Buka','Tutup'].forEach(m=>{
+        if(Array.isArray(state.checks[m])){
+          const map = {};
+          state.checks[m].forEach((val, i)=>{ if(val && settings.tasks[m][i]) map[settings.tasks[m][i]] = true; });
+          state.checks[m] = map;
+        }
+        if(!state.checks[m]) state.checks[m] = {};
+      });
+    }catch(e){}
+  }else{
+    state = {
+      date: dateStr, petugas:'', admin:'', geo:'',
+      attendance:[], checks:{Buka:{},Tutup:{}}, transactions:[],
+      cash:{modal:200000,expense:0,actual:0,note:''}, photos:[]
+    };
+  }
+  document.getElementById('reportDate').value = state.date;
+  document.getElementById('petugasList').value = state.petugas;
+  document.getElementById('adminName').value = state.admin;
+  document.getElementById('geoInfo').textContent = state.geo ? ('Lokasi tercatat: ' + state.geo) : 'Lokasi belum diambil (opsional sebagai bukti absensi di lokasi toko).';
+  document.getElementById('cashModal').value = state.cash.modal;
+  document.getElementById('cashExpense').value = state.cash.expense;
+  document.getElementById('cashActual').value = state.cash.actual;
+  document.getElementById('cashNote').value = state.cash.note;
+  renderAll();
+}
+
+function switchTab(id, btn){
+  document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+}
+
+// ---------- ABSENSI & SHIFT CUSTOM ----------
+function toggleCustomShift(){
+  const isCustom = document.getElementById('empShift').value === 'Custom';
+  document.getElementById('customShiftBox').style.display = isCustom ? 'block' : 'none';
+}
+
+function getGeoLocation(){
+  const info = document.getElementById('geoInfo');
+  if(!navigator.geolocation){ info.textContent = 'Browser tidak mendukung GPS.'; return; }
+  info.textContent = 'Mengambil koordinat GPS...';
+  navigator.geolocation.getCurrentPosition(pos=>{
+    state.geo = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)} (akurasi ±${Math.round(pos.coords.accuracy)}m)`;
+    info.textContent = 'Lokasi tercatat: ' + state.geo;
+    saveState();
+  }, err=>{
+    info.textContent = 'Gagal mengambil GPS (' + err.message + '). Pastikan izin lokasi aktif.';
+  }, {enableHighAccuracy:true, timeout:10000});
+}
+
+function addAttendance(){
+  const name = document.getElementById('empName').value.trim();
+  if(!name){ alert('Isi nama karyawan terlebih dahulu.'); return; }
+  let shiftVal = document.getElementById('empShift').value;
+  if(shiftVal === 'Custom'){
+    const start = document.getElementById('shiftStart').value;
+    const end = document.getElementById('shiftEnd').value;
+    if(!start || !end){ alert('Isi jam mulai dan jam selesai untuk Shift Custom.'); return; }
+    shiftVal = `Custom (${start} - ${end})`;
+  }
+  const now = new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+  state.attendance.push({
+    name,
+    role: document.getElementById('empRole').value,
+    shift: shiftVal,
+    status: document.getElementById('empStatus').value,
+    checkIn: now,
+    checkOut: '-'
+  });
+  document.getElementById('empName').value = '';
+  const names = [...new Set(state.attendance.map(a=>a.name))].join(', ');
+  if(!state.petugas){ state.petugas = names; document.getElementById('petugasList').value = names; }
+  saveState();
+  renderAttendance();
+  renderWaPreview();
+}
+
+function checkoutAttendance(idx){
+  state.attendance[idx].checkOut = new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+  saveState();
+  renderAttendance();
+}
+function removeAttendance(idx){
+  state.attendance.splice(idx,1);
+  saveState();
+  renderAttendance();
+}
+function renderAttendance(){
+  const tb = document.getElementById('attendanceBody');
+  if(!state.attendance.length){
+    tb.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#888">Belum ada data absensi hari ini.</td></tr>';
+    return;
+  }
+  tb.innerHTML = state.attendance.map((a,i)=>`
+    <tr>
+      <td><b>${escapeHtml(a.name)}</b></td>
+      <td>${escapeHtml(a.role)}</td>
+      <td>${escapeHtml(a.shift)}</td>
+      <td>${escapeHtml(a.checkIn)}</td>
+      <td>${escapeHtml(a.checkOut)}</td>
+      <td><span class="badge ${a.status==='Hadir'?'ok':'warn'}">${escapeHtml(a.status)}</span></td>
+      <td style="white-space:nowrap">
+        <button class="btn xs outline" type="button" onclick="checkoutAttendance(${i})">Pulang</button>
+        <button class="btn xs secondary" type="button" onclick="removeAttendance(${i})">Hapus</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+// ---------- CHECKLIST CUSTOM (PAGI & PENUTUPAN) ----------
+function addCustomChecklist(mode){
+  const input = document.getElementById('newCheck' + mode);
+  const text = input.value.trim();
+  if(!text){ alert('Tulis nama item checklist terlebih dahulu.'); return; }
+  if(settings.tasks[mode].includes(text)){ alert('Item checklist tersebut sudah ada.'); return; }
+  settings.tasks[mode].push(text);
+  saveSettings();
+  input.value = '';
+  renderChecklists();
+}
+
+function deleteChecklistItem(mode, idx){
+  const itemText = settings.tasks[mode][idx];
+  if(!confirm(`Hapus item checklist "${itemText}"?`)) return;
+  settings.tasks[mode].splice(idx, 1);
+  delete state.checks[mode][itemText];
+  saveSettings();
+  saveState();
+  renderChecklists();
+}
+
+function resetChecklistDefault(mode){
+  if(!confirm(`Kembalikan daftar Checklist ${mode} ke standar default?`)) return;
+  settings.tasks[mode] = [...DEFAULT_TASKS[mode]];
+  saveSettings();
+  renderChecklists();
+}
+
+function renderChecklists(){
+  ['Buka','Tutup'].forEach(mode=>{
+    const host = document.getElementById('list'+mode);
+    const items = settings.tasks[mode] || [];
+    const checkedMap = state.checks[mode] || {};
+    host.innerHTML = '';
+    if(!items.length){
+      host.innerHTML = '<div class="hint" style="margin:0">Belum ada item checklist. Tambahkan di bawah.</div>';
+    }else{
+      items.forEach((txt, idx)=>{
+        const row = document.createElement('div');
+        row.className = 'check-row';
+        const lbl = document.createElement('label');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!checkedMap[txt];
+        cb.onchange = ()=>{
+          state.checks[mode][txt] = cb.checked;
+          saveState();
+          updateChecklistProgress(mode);
+        };
+        const sp = document.createElement('span');
+        sp.textContent = txt;
+        lbl.append(cb, sp);
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn xs secondary';
+        delBtn.textContent = '×';
+        delBtn.title = 'Hapus item checklist ini';
+        delBtn.onclick = ()=>deleteChecklistItem(mode, idx);
+
+        row.append(lbl, delBtn);
+        host.appendChild(row);
+      });
+    }
+    updateChecklistProgress(mode);
+  });
+}
+
+function updateChecklistProgress(mode){
+  const items = settings.tasks[mode] || [];
+  const total = items.length;
+  const done = items.filter(t=>!!(state.checks[mode] && state.checks[mode][t])).length;
+  document.getElementById('count'+mode).textContent = `${done} dari ${total} selesai`;
+  document.getElementById('bar'+mode).style.width = (total ? (done/total*100) : 0) + '%';
+}
+
+// ---------- KELOLA PAKET PERMAINAN (SIMPAN / TAMBAH / HAPUS + HARGA CUSTOM) ----------
+function renderGamePackages(){
+  const sel = document.getElementById('gamePreset');
+  const prevVal = sel.value;
+  const opts = [
+    `<option value="__none__">-- Tidak Main (F&amp;B Saja) --</option>`,
+    ...settings.gamePackages.map(p=>{
+      const priceInfo = p.defaultPrice > 0
+        ? (p.mode==='hourly' ? `${rp(p.defaultPrice)}/jam` : rp(p.defaultPrice))
+        : 'Harga Custom';
+      return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (${priceInfo})</option>`;
+    }),
+    `<option value="__custom__">Paket Custom (Ketik Nama &amp; Harga Sendiri)</option>`
+  ];
+  sel.innerHTML = opts.join('');
+  if([...sel.options].some(o=>o.value===prevVal)) sel.value = prevVal;
+
+  const list = document.getElementById('pkgManagerList');
+  if(!settings.gamePackages.length){
+    list.innerHTML = '<div class="hint" style="margin:0">Belum ada paket tersimpan.</div>';
+    return;
+  }
+  list.innerHTML = settings.gamePackages.map((p,i)=>`
+    <div class="pkg-item">
+      <div>
+        <b>${escapeHtml(p.name)}</b><br>
+        <small style="color:var(--muted)">${p.mode==='hourly'?'Per Jam':'Paket Tetap'} · Default ${p.defaultHours} jam · ${p.defaultPrice>0?rp(p.defaultPrice):'Harga diisi manual (Custom)'}</small>
+      </div>
+      <button class="btn xs secondary" type="button" onclick="deleteGamePackage(${i})">Hapus</button>
+    </div>
+  `).join('');
+}
+
+function addGamePackage(){
+  const name = document.getElementById('newPkgName').value.trim();
+  if(!name){ alert('Isi nama paket permainan terlebih dahulu.'); return; }
+  const mode = document.getElementById('newPkgMode').value;
+  const defaultHours = Number(document.getElementById('newPkgHours').value)||0;
+  const defaultPrice = Number(document.getElementById('newPkgPrice').value)||0;
+  settings.gamePackages.push({
+    id: 'pkg_' + Date.now(),
+    name,
+    mode,
+    defaultHours,
+    defaultPrice
+  });
+  saveSettings();
+  document.getElementById('newPkgName').value = '';
+  document.getElementById('newPkgPrice').value = 0;
+  renderGamePackages();
+  alert(`Paket "${name}" berhasil disimpan ke daftar!`);
+}
+
+function deleteGamePackage(idx){
+  const pkg = settings.gamePackages[idx];
+  if(!confirm(`Hapus paket "${pkg.name}" dari daftar?`)) return;
+  settings.gamePackages.splice(idx, 1);
+  saveSettings();
+  renderGamePackages();
+}
+
+function resetPackagesDefault(){
+  if(!confirm('Kembalikan daftar paket permainan ke standar default?')) return;
+  settings.gamePackages = DEFAULT_PACKAGES.map(p=>({...p}));
+  saveSettings();
+  renderGamePackages();
+}
+
+function applyGamePreset(){
+  const val = document.getElementById('gamePreset').value;
+  const customWrap = document.getElementById('customGameNameWrap');
+  customWrap.style.display = (val === '__custom__') ? 'block' : 'none';
+  if(val === '__none__'){
+    document.getElementById('gameHours').value = 0;
+    document.getElementById('gameTotal').value = 0;
+    return;
+  }
+  if(val === '__custom__'){
+    document.getElementById('gameHours').value = 1;
+    document.getElementById('gameTotal').value = '';
+    document.getElementById('gameTotal').focus();
+    return;
+  }
+  const pkg = settings.gamePackages.find(p=>p.id === val);
+  if(pkg){
+    document.getElementById('gameHours').value = pkg.defaultHours;
+    if(pkg.defaultPrice > 0){
+      document.getElementById('gameTotal').value = pkg.mode === 'hourly'
+        ? Math.round(pkg.defaultHours * pkg.defaultPrice)
+        : pkg.defaultPrice;
+    }else{
+      document.getElementById('gameTotal').value = '';
+      document.getElementById('gameTotal').focus();
+    }
+  }
+}
+
+function recalcGamePrice(){
+  const val = document.getElementById('gamePreset').value;
+  const pkg = settings.gamePackages.find(p=>p.id === val);
+  if(pkg && pkg.mode === 'hourly' && pkg.defaultPrice > 0){
+    const hrs = Number(document.getElementById('gameHours').value)||0;
+    document.getElementById('gameTotal').value = Math.round(hrs * pkg.defaultPrice);
+  }
+}
+
+// ---------- TRANSAKSI OMZET ----------
+function addFnbRow(itemData){
+  const host = document.getElementById('fnbContainer');
+  const row = document.createElement('div');
+  row.className = 'fnb-row';
+  const opts = FNB_MENU.map(m=>`<option value="${escapeHtml(m.name)}" data-price="${m.price}">${escapeHtml(m.name)} (${rp(m.price)})</option>`).join('');
+  row.innerHTML = `
+    <div>
+      <select class="fnb-sel" style="width:100%;padding:8px;border:1px solid #d5bdbd;border-radius:7px">${opts}</select>
+      <input class="fnb-custom" placeholder="Nama menu custom" style="display:none;width:100%;margin-top:4px;padding:7px;border:1px solid #d5bdbd;border-radius:7px">
+    </div>
+    <input class="fnb-qty" type="number" min="1" value="${itemData?itemData.qty:1}" style="padding:8px;border:1px solid #d5bdbd;border-radius:7px" title="Qty">
+    <input class="fnb-price" type="number" min="0" step="500" value="${itemData?itemData.price:5000}" style="padding:8px;border:1px solid #d5bdbd;border-radius:7px" title="Harga Satuan">
+    <button class="btn sm secondary" type="button" onclick="this.parentElement.remove()">×</button>
+  `;
+  const sel = row.querySelector('.fnb-sel');
+  const cust = row.querySelector('.fnb-custom');
+  const pr = row.querySelector('.fnb-price');
+  sel.onchange = ()=>{
+    const opt = sel.options[sel.selectedIndex];
+    if(sel.value.startsWith('Item Lainnya')){
+      cust.style.display = 'block';
+      pr.value = 0;
+    }else{
+      cust.style.display = 'none';
+      pr.value = opt.dataset.price || 0;
+    }
+  };
+  if(itemData){
+    const found = FNB_MENU.find(m=>m.name.toLowerCase()===itemData.name.toLowerCase());
+    if(found){
+      sel.value = found.name;
+      pr.value = itemData.price;
+    }else{
+      sel.value = 'Item Lainnya (Ketik Sendiri)';
+      cust.style.display = 'block';
+      cust.value = itemData.name;
+      pr.value = itemData.price;
+    }
+  }
+  host.appendChild(row);
+}
+
+function resetTxForm(){
+  editingTxIndex = -1;
+  document.getElementById('custName').value = '';
+  document.getElementById('payMethod').value = 'Cash';
+  document.getElementById('gamePreset').value = '__none__';
+  document.getElementById('customGameNameWrap').style.display = 'none';
+  document.getElementById('customGameName').value = '';
+  document.getElementById('gameHours').value = 0;
+  document.getElementById('gameTotal').value = 0;
+  document.getElementById('fnbContainer').innerHTML = '';
+  document.getElementById('saveTxBtn').textContent = '💾 Simpan Transaksi Pelanggan';
+}
+
+function saveTransaction(){
+  const customer = document.getElementById('custName').value.trim();
+  if(!customer){ alert('Nama pelanggan wajib diisi.'); return; }
+  const presetVal = document.getElementById('gamePreset').value;
+  const gameHours = Number(document.getElementById('gameHours').value)||0;
+  const gameTotal = Number(document.getElementById('gameTotal').value)||0;
+  let gameLabel = '-';
+
+  if(gameTotal > 0 || gameHours > 0){
+    if(presetVal === '__custom__' || presetVal === '__none__'){
+      const cName = document.getElementById('customGameName').value.trim();
+      gameLabel = cName ? `${cName} (${gameHours} Jam)` : `Permainan ${gameHours} Jam`;
+    }else{
+      const pkg = settings.gamePackages.find(p=>p.id === presetVal);
+      if(pkg){
+        gameLabel = pkg.name.toLowerCase().includes('jam') ? pkg.name : `${pkg.name} ${gameHours} Jam`;
+      }else{
+        gameLabel = `Permainan ${gameHours} Jam`;
+      }
+    }
+  }
+
+  const fnbItems = [];
+  document.querySelectorAll('#fnbContainer .fnb-row').forEach(r=>{
+    const sel = r.querySelector('.fnb-sel').value;
+    const customName = r.querySelector('.fnb-custom').value.trim();
+    const name = sel.startsWith('Item Lainnya') ? (customName || 'Item Custom') : sel;
+    const qty = Number(r.querySelector('.fnb-qty').value)||0;
+    const price = Number(r.querySelector('.fnb-price').value)||0;
+    if(qty > 0){
+      fnbItems.push({name, qty, price, total: qty * price});
+    }
+  });
+  const fnbTotal = fnbItems.reduce((s,x)=>s+x.total, 0);
+  if(gameTotal <= 0 && fnbTotal <= 0){
+    alert('Masukkan minimal 1 harga permainan atau makanan/minuman.');
+    return;
+  }
+
+  const tx = {
+    customer,
+    gameLabel,
+    gameHours,
+    gameTotal,
+    fnbItems,
+    fnbTotal,
+    subtotal: gameTotal + fnbTotal,
+    payment: document.getElementById('payMethod').value
+  };
+  if(editingTxIndex >= 0){
+    state.transactions[editingTxIndex] = tx;
+  }else{
+    state.transactions.push(tx);
+  }
+  resetTxForm();
+  saveState();
+  renderTransactions();
+}
+
+function editTransaction(idx){
+  const tx = state.transactions[idx];
+  editingTxIndex = idx;
+  document.getElementById('custName').value = tx.customer;
+  document.getElementById('payMethod').value = tx.payment;
+  document.getElementById('gamePreset').value = '__custom__';
+  document.getElementById('customGameNameWrap').style.display = 'block';
+  document.getElementById('customGameName').value = tx.gameLabel === '-' ? '' : tx.gameLabel;
+  document.getElementById('gameHours').value = tx.gameHours;
+  document.getElementById('gameTotal').value = tx.gameTotal;
+  document.getElementById('fnbContainer').innerHTML = '';
+  tx.fnbItems.forEach(it=>addFnbRow(it));
+  document.getElementById('saveTxBtn').textContent = '✅ Perbarui Transaksi';
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+function deleteTransaction(idx){
+  if(!confirm('Hapus transaksi pelanggan ini?')) return;
+  state.transactions.splice(idx, 1);
+  saveState();
+  renderTransactions();
+}
+
+function getSummary(){
+  const txs = state.transactions;
+  const totalCust = txs.length;
+  const totalHours = txs.reduce((s,t)=>s+(Number(t.gameHours)||0), 0);
+  const totalGame = txs.reduce((s,t)=>s+(Number(t.gameTotal)||0), 0);
+  const totalFnb = txs.reduce((s,t)=>s+(Number(t.fnbTotal)||0), 0);
+  const grandTotal = totalGame + totalFnb;
+  const byPay = {};
+  txs.forEach(t=>{ byPay[t.payment] = (byPay[t.payment]||0) + t.subtotal; });
+  return {totalCust, totalHours, totalGame, totalFnb, grandTotal, byPay};
+}
+
+function renderTransactions(){
+  const tb = document.getElementById('txBody');
+  const sum = getSummary();
+  document.getElementById('kpiCust').textContent = sum.totalCust;
+  document.getElementById('kpiHours').textContent = sum.totalHours + ' jam';
+  document.getElementById('kpiGame').textContent = rp(sum.totalGame);
+  document.getElementById('kpiFnb').textContent = rp(sum.totalFnb);
+  document.getElementById('kpiGrand').textContent = rp(sum.grandTotal);
+
+  const payEntries = Object.entries(sum.byPay);
+  document.getElementById('payBreakdown').innerHTML = payEntries.length
+    ? payEntries.map(([k,v])=>`<div>• <b>${escapeHtml(k)}</b>: ${rp(v)}</div>`).join('')
+    : 'Belum ada transaksi.';
+
+  if(!state.transactions.length){
+    tb.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#888">Belum ada transaksi pelanggan.</td></tr>';
+  }else{
+    tb.innerHTML = state.transactions.map((t,i)=>{
+      const fnbText = t.fnbItems.length ? t.fnbItems.map(x=>`${escapeHtml(x.name)} (${x.qty})`).join(', ') : '-';
+      const payBadge = t.payment==='Belum Dicatat' ? 'warn' : 'gold';
+      return `
+        <tr>
+          <td>${i+1}</td>
+          <td><b>${escapeHtml(t.customer)}</b></td>
+          <td>${escapeHtml(t.gameLabel)} ${t.gameTotal?`<br><small>${rp(t.gameTotal)}</small>`:''}</td>
+          <td class="num">${t.gameHours}</td>
+          <td>${fnbText} ${t.fnbTotal?`<br><small>${rp(t.fnbTotal)}</small>`:''}</td>
+          <td class="num"><b>${rp(t.subtotal)}</b></td>
+          <td><span class="badge ${payBadge}">${escapeHtml(t.payment)}</span></td>
+          <td style="white-space:nowrap">
+            <button class="btn xs outline" type="button" onclick="editTransaction(${i})">Edit</button>
+            <button class="btn xs secondary" type="button" onclick="deleteTransaction(${i})">Hapus</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+  renderCashReconciliation();
+  renderWaPreview();
+}
+
+function saveCashAndRender(){
+  state.cash = {
+    modal: Number(document.getElementById('cashModal').value)||0,
+    expense: Number(document.getElementById('cashExpense').value)||0,
+    actual: Number(document.getElementById('cashActual').value)||0,
+    note: document.getElementById('cashNote').value.trim()
+  };
+  saveState();
+  renderCashReconciliation();
+  renderWaPreview();
+}
+
+function renderCashReconciliation(){
+  const sum = getSummary();
+  const cashIn = sum.byPay['Cash'] || 0;
+  const expected = (state.cash.modal||0) + cashIn - (state.cash.expense||0);
+  const diff = (state.cash.actual||0) - expected;
+  document.getElementById('rekonCashIn').textContent = rp(cashIn);
+  document.getElementById('rekonExpected').textContent = rp(expected);
+  document.getElementById('rekonDiff').textContent = (diff===0 ? 'Rp0 (KLOP)' : (diff>0 ? '+'+rp(diff)+' (LEBIH)' : rp(diff)+' (KURANG)'));
+  const box = document.getElementById('rekonDiffBox');
+  box.className = 'kpi-card ' + (diff===0 ? 'ok' : 'warn');
+}
+
+function loadSampleDec20(){
+  if(state.transactions.length && !confirm('Ganti daftar transaksi saat ini dengan contoh data 20 Desember 2026?')) return;
+  state.date = '2026-12-20';
+  state.petugas = 'Winda, Tati';
+  state.admin = 'Admin Big Mahjong';
+  state.attendance = [
+    {name:'Winda', role:'Staff / Kasir', shift:'Custom (12:00 - 23:00)', status:'Hadir', checkIn:'12:00', checkOut:'23:00'},
+    {name:'Tati', role:'Staff Operasional', shift:'Custom (12:00 - 23:00)', status:'Hadir', checkIn:'12:00', checkOut:'23:00'}
+  ];
+  state.transactions = [
+    {customer:'Kak Marissa', gameLabel:'Happy Hour Weekend 2 Jam', gameHours:2, gameTotal:80000, fnbItems:[{name:'Taro Net',qty:1,price:15000,total:15000}], fnbTotal:15000, subtotal:95000, payment:'Cash'},
+    {customer:'Kak Noval', gameLabel:'Happy Hour Weekend 2 Jam', gameHours:2, gameTotal:80000, fnbItems:[{name:'Le Minerale',qty:1,price:5000,total:5000},{name:'Coca Cola',qty:1,price:8000,total:8000},{name:'Bir Guinness Can',qty:1,price:35000,total:35000}], fnbTotal:48000, subtotal:128000, payment:'Kartu Debit'},
+    {customer:'Tati', gameLabel:'-', gameHours:0, gameTotal:0, fnbItems:[{name:'Chocolate Cheezy Coin',qty:1,price:22000,total:22000}], fnbTotal:22000, subtotal:22000, payment:'Belum Dicatat'},
+    {customer:'Kak Catty', gameLabel:'Meja Regular 2 Jam', gameHours:2, gameTotal:100000, fnbItems:[{name:'Le Minerale',qty:1,price:5000,total:5000}], fnbTotal:5000, subtotal:105000, payment:'QRIS EDC BCA'},
+    {customer:'Mr Polo', gameLabel:'Meja Regular 7 Jam', gameHours:7, gameTotal:350000, fnbItems:[{name:'Le Minerale',qty:9,price:5000,total:45000}], fnbTotal:45000, subtotal:395000, payment:'QRIS EDC BCA'},
+    {customer:'Dila', gameLabel:'-', gameHours:0, gameTotal:0, fnbItems:[{name:'Chocolate Cheezy Coin',qty:1,price:22000,total:22000},{name:'Spesial Cheezy Coin',qty:1,price:22000,total:22000}], fnbTotal:44000, subtotal:44000, payment:'Belum Dicatat'}
+  ];
+  state.cash = {modal:200000, expense:0, actual:295000, note:'Kas klop dengan modal awal + cash Kak Marissa'};
+  document.getElementById('reportDate').value = state.date;
+  document.getElementById('petugasList').value = state.petugas;
+  document.getElementById('adminName').value = state.admin;
+  document.getElementById('cashModal').value = state.cash.modal;
+  document.getElementById('cashExpense').value = state.cash.expense;
+  document.getElementById('cashActual').value = state.cash.actual;
+  document.getElementById('cashNote').value = state.cash.note;
+  saveState();
+  renderAll();
+}
+
+// ---------- WHATSAPP GENERATOR ----------
+function buildWaText(){
+  const sum = getSummary();
+  const lines = [];
+  lines.push(`📊 *LAPORAN OMZET HARIAN BIG MAHJONG*`);
+  lines.push(`📅 Hari/Tanggal : ${formatIndoDate(state.date)}`);
+  lines.push(`👤 Petugas      : ${state.petugas || '-'}`);
+  if(state.admin) lines.push(`🛡️ Admin        : ${state.admin}`);
+  lines.push(`━━━━━━━━━━━━━━━━━━━━`);
+  state.transactions.forEach((t, idx)=>{
+    lines.push(`\n*${idx+1}. Pelanggan: ${t.customer}*`);
+    if(t.gameTotal > 0){
+      lines.push(`A. Omzet Permainan`);
+      lines.push(`   • ${t.gameLabel} : ${numStr(t.gameTotal)} ✅`);
+    }
+    if(t.fnbItems.length){
+      lines.push(`B. Makanan & Minuman`);
+      t.fnbItems.forEach(it=>{
+        lines.push(`   • ${it.name} ${it.qty} pcs : ${numStr(it.total)} ✅`);
+      });
+    }
+    lines.push(`💸 Subtotal ${t.customer} : *Rp${numStr(t.subtotal)}*`);
+    lines.push(`💳 Pembayaran : (${t.payment})`);
+  });
+  lines.push(`\n━━━━━━━━━━━━━━━━━━━━`);
+  lines.push(`*RINGKASAN HARIAN*`);
+  lines.push(`• Total Bermain   : ${sum.totalHours} jam (${rp(sum.totalGame)})`);
+  lines.push(`• Total F&B       : ${rp(sum.totalFnb)}`);
+  Object.entries(sum.byPay).forEach(([k,v])=>{
+    lines.push(`• ${k.padEnd(15,' ')} : ${rp(v)}`);
+  });
+  lines.push(`\n🔥 *TOTAL KESELURUHAN (${state.date}) : ${rp(sum.grandTotal)}* 🔥`);
+  const cashIn = sum.byPay['Cash']||0;
+  const expected = (state.cash.modal||0) + cashIn - (state.cash.expense||0);
+  const diff = (state.cash.actual||0) - expected;
+  lines.push(`💰 Kas Laci: Fisik ${rp(state.cash.actual)} | Seharusnya ${rp(expected)} | Selisih ${rp(diff)}`);
+  lines.push(`\nDEMIKIAN LAPORAN OMZET HARIAN BIG MAHJONG.\nTerima kasih.`);
+  return lines.join('\n');
+}
+
+function renderWaPreview(){
+  document.getElementById('waPreview').value = buildWaText();
+}
+async function copyWaText(){
+  const txt = buildWaText();
+  try{
+    await navigator.clipboard.writeText(txt);
+    alert('Teks laporan WhatsApp berhasil disalin! Silakan paste ke grup WA.');
+  }catch(e){
+    const box = document.getElementById('waPreview');
+    box.select(); document.execCommand('copy');
+    alert('Teks disalin.');
+  }
+}
+function openWhatsApp(){
+  window.open('https://wa.me/?text=' + encodeURIComponent(buildWaText()), '_blank');
+}
+
+// ---------- FOTO ----------
+async function processPhotoFiles(fileList){
+  const status = document.getElementById('photoStatus');
+  const cat = document.getElementById('photoCategory').value;
+  let added = 0;
+  for(const f of fileList){
+    if(!f.type || !f.type.startsWith('image/')) continue;
+    try{
+      const dataUrl = await new Promise((res,rej)=>{
+        const r = new FileReader();
+        r.onload = ()=>res(r.result);
+        r.onerror = ()=>rej(new Error('Gagal membaca file'));
+        r.readAsDataURL(f);
+      });
+      const img = await new Promise((res,rej)=>{
+        const im = new Image();
+        im.onload = ()=>res(im);
+        im.onerror = ()=>rej(new Error('Format gambar tidak didukung'));
+        im.src = dataUrl;
+      });
+      const maxDim = 1024;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+
+      const timeStr = new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+      const wmH = Math.max(28, Math.round(c.height * 0.055));
+      ctx.fillStyle = 'rgba(0,0,0,0.62)';
+      ctx.fillRect(0, c.height - wmH, c.width, wmH);
+      ctx.fillStyle = '#f2bd43';
+      ctx.font = `bold ${Math.max(12, Math.round(wmH * 0.48))}px Arial`;
+      ctx.fillText(`BIG MAHJONG | ${cat} | ${state.date} ${timeStr} | ${state.petugas||'Petugas'}`, 10, c.height - Math.round(wmH * 0.3));
+
+      state.photos.push({data: c.toDataURL('image/jpeg', 0.68), time: timeStr, cat});
+      added++;
+    }catch(err){
+      status.textContent = 'Sebagian file gagal diproses: ' + err.message;
+    }
+  }
+  if(added){
+    saveState();
+    renderPhotos();
+    status.textContent = `${added} foto berhasil ditambahkan dengan watermark waktu.`;
+  }
+}
+
+document.getElementById('camInput').addEventListener('change', async e=>{ await processPhotoFiles(e.target.files); e.target.value = ''; });
+document.getElementById('galInput').addEventListener('change', async e=>{ await processPhotoFiles(e.target.files); e.target.value = ''; });
+
+function dataUrlToFile(dataUrl, filename){
+  const arr = dataUrl.split(',');
+  const mime = arr[0].match(/:(.*?);/)[1];
+  const bstr = atob(arr[1]);
+  let n = bstr.length;
+  const u8 = new Uint8Array(n);
+  while(n--) u8[n] = bstr.charCodeAt(n);
+  return new File([u8], filename, {type: mime});
+}
+
+async function shareSinglePhoto(idx){
+  const p = state.photos[idx];
+  const fname = `BIG-MAHJONG-${p.cat.replace(/\s+/g,'_')}-${state.date}-${idx+1}.jpg`;
+  const file = dataUrlToFile(p.data, fname);
+  try{
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:`Foto ${p.cat} - BIG MAHJONG`, text:`Dokumentasi ${p.cat} Big Mahjong (${state.date} ${p.time})`});
+      return;
+    }
+  }catch(err){ if(err.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = p.data; a.download = fname; a.click();
+  document.getElementById('photoStatus').textContent = 'Foto diunduh ('+fname+'), siap dilampirkan ke WhatsApp.';
+}
+
+async function shareAllPhotos(){
+  if(!state.photos.length) return;
+  const files = state.photos.map((p,i)=>dataUrlToFile(p.data, `BIG-MAHJONG-${i+1}-${state.date}.jpg`));
+  try{
+    if(navigator.canShare && navigator.canShare({files})){
+      await navigator.share({files, title:`Foto BIG MAHJONG ${state.date}`, text:`Laporan foto dokumentasi BIG MAHJONG ${state.date} (${files.length} foto).`});
+      return;
+    }
+  }catch(err){ if(err.name === 'AbortError') return; }
+  state.photos.forEach((p,i)=>{
+    const a = document.createElement('a'); a.href = p.data; a.download = `BIG-MAHJONG-${p.cat.replace(/\s+/g,'_')}-${state.date}-${i+1}.jpg`; a.click();
+  });
+  document.getElementById('photoStatus').textContent = 'Semua foto diunduh, siap dilampirkan ke grup WhatsApp.';
+}
+
+function deletePhoto(idx){ state.photos.splice(idx,1); saveState(); renderPhotos(); }
+function renderPhotos(){
+  const host = document.getElementById('photosGrid');
+  document.getElementById('sendAllPhotosBtn').disabled = !state.photos.length;
+  if(!state.photos.length){
+    host.innerHTML = '<div class="hint">Belum ada foto dokumentasi dilampirkan.</div>';
+    return;
+  }
+  host.innerHTML = state.photos.map((p,i)=>`
+    <div class="photo">
+      <img src="${p.data}" alt="Foto ${i+1}">
+      <small><b>${escapeHtml(p.cat)}</b><br>Diunggah ${escapeHtml(p.time)}</small>
+      <div class="p-btns">
+        <button class="btn green" type="button" onclick="shareSinglePhoto(${i})">Kirim</button>
+        <button class="btn secondary" type="button" onclick="deletePhoto(${i})">Hapus</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ---------- EXPORT PDF LENGKAP ----------
+function exportPDF(){
+  if(!window.jspdf){ alert('Library jsPDF belum termuat. Periksa koneksi internet lalu coba lagi.'); return; }
+  const {jsPDF} = window.jspdf;
+  const doc = new jsPDF({unit:'mm', format:'a4'});
+  const sum = getSummary();
+
+  doc.setFillColor(168, 0, 0);
+  doc.rect(0, 0, 210, 28, 'F');
+  doc.setTextColor(255,255,255);
+  doc.setFont('helvetica','bold'); doc.setFontSize(19);
+  doc.text('BIG MAHJONG', 14, 13);
+  doc.setFontSize(9.5); doc.setTextColor(242,189,67);
+  doc.text('LAPORAN ABSENSI, CHECKLIST & PENUTUPAN OMZET HARIAN', 14, 21);
+
+  doc.setTextColor(30,30,30); doc.setFont('helvetica','normal'); doc.setFontSize(10);
+  let y = 36;
+  doc.text(`Tanggal Operasional : ${cleanAscii(formatIndoDate(state.date))}`, 14, y);
+  doc.text(`Petugas : ${cleanAscii(state.petugas||'-')}`, 115, y);
+  y += 6;
+  doc.text(`Admin / Verifikator : ${cleanAscii(state.admin||'-')}`, 14, y);
+  if(state.geo) doc.text(`GPS : ${cleanAscii(state.geo)}`, 115, y);
+  y += 8;
+
+  doc.setFont('helvetica','bold'); doc.setTextColor(168,0,0); doc.setFontSize(11);
+  doc.text('1. RINGKASAN OMZET & METODE PEMBAYARAN', 14, y);
+  const paySummary = Object.entries(sum.byPay).map(([k,v])=>`${k}: ${rp(v)}`).join(' | ') || '-';
+  doc.autoTable({
+    startY: y + 3, theme:'grid',
+    headStyles:{fillColor:[168,0,0], textColor:255, fontSize:9}, bodyStyles:{fontSize:9},
+    head:[['Total Pelanggan','Total Jam Main','Omzet Permainan','Omzet F&B','GRAND TOTAL']],
+    body:[[String(sum.totalCust), sum.totalHours+' jam', rp(sum.totalGame), rp(sum.totalFnb), rp(sum.grandTotal)]]
+  });
+  y = doc.lastAutoTable.finalY + 4;
+  doc.setFont('helvetica','normal'); doc.setTextColor(40,40,40); doc.setFontSize(8.8);
+  doc.text('Rekap Pembayaran: ' + cleanAscii(paySummary), 14, y);
+
+  y += 7;
+  doc.setFont('helvetica','bold'); doc.setTextColor(168,0,0); doc.setFontSize(11);
+  doc.text('2. DETAIL TRANSAKSI PELANGGAN', 14, y);
+  doc.autoTable({
+    startY: y + 3, theme:'striped',
+    headStyles:{fillColor:[43,43,43], textColor:255, fontSize:8.5}, bodyStyles:{fontSize:8.2},
+    head:[['No','Pelanggan','Permainan','Jam','F&B','Subtotal','Metode']],
+    body: state.transactions.length ? state.transactions.map((t,i)=>[
+      i+1, cleanAscii(t.customer),
+      cleanAscii(t.gameLabel + (t.gameTotal?` (${rp(t.gameTotal)})`:'')),
+      t.gameHours,
+      cleanAscii(t.fnbItems.length ? t.fnbItems.map(x=>`${x.name} x${x.qty} (${rp(x.total)})`).join(', ') : '-'),
+      rp(t.subtotal), cleanAscii(t.payment)
+    ]) : [['-','Belum ada transaksi','-','-','-','-','-']]
+  });
+  y = doc.lastAutoTable.finalY + 7;
+
+  const cashIn = sum.byPay['Cash']||0;
+  const expected = (state.cash.modal||0) + cashIn - (state.cash.expense||0);
+  const diff = (state.cash.actual||0) - expected;
+  if(y > 245){ doc.addPage(); y = 18; }
+  doc.setFont('helvetica','bold'); doc.setTextColor(168,0,0); doc.setFontSize(11);
+  doc.text('3. REKONSILIASI KAS LACI (CLOSING)', 14, y);
+  doc.autoTable({
+    startY: y + 3, theme:'grid',
+    headStyles:{fillColor:[168,0,0], textColor:255, fontSize:8.5}, bodyStyles:{fontSize:8.5},
+    head:[['Modal Awal','Cash Masuk','Pengeluaran','Kas Seharusnya','Uang Fisik','Selisih']],
+    body:[[rp(state.cash.modal), rp(cashIn), rp(state.cash.expense), rp(expected), rp(state.cash.actual), rp(diff)]]
+  });
+  y = doc.lastAutoTable.finalY + 7;
+
+  if(y > 230){ doc.addPage(); y = 18; }
+  doc.setFont('helvetica','bold'); doc.setTextColor(168,0,0); doc.setFontSize(11);
+  doc.text('4. ABSENSI KARYAWAN & CHECKLIST SOP', 14, y);
+  doc.autoTable({
+    startY: y + 3, theme:'grid',
+    headStyles:{fillColor:[43,43,43], textColor:255, fontSize:8.5}, bodyStyles:{fontSize:8.5},
+    head:[['Nama Karyawan','Peran','Waktu Shift','Masuk','Pulang','Status']],
+    body: state.attendance.length ? state.attendance.map(a=>[
+      cleanAscii(a.name), cleanAscii(a.role), cleanAscii(a.shift), a.checkIn, a.checkOut, a.status
+    ]) : [['Belum ada absensi','-','-','-','-','-']]
+  });
+  y = doc.lastAutoTable.finalY + 5;
+
+  const chkRows = [];
+  ['Buka','Tutup'].forEach(mode=>{
+    (settings.tasks[mode]||[]).forEach(t=>{
+      chkRows.push([mode, cleanAscii(t), (state.checks[mode] && state.checks[mode][t]) ? 'SELESAI' : 'BELUM']);
+    });
+  });
+  doc.autoTable({
+    startY: y, theme:'striped',
+    headStyles:{fillColor:[168,0,0], textColor:255, fontSize:8.5}, bodyStyles:{fontSize:8.2},
+    head:[['Sesi','Item Checklist (Termasuk Custom)','Status']],
+    body: chkRows.length ? chkRows : [['-','Tidak ada item checklist','-']]
+  });
+  y = doc.lastAutoTable.finalY + 8;
+
+  if(y > 240){ doc.addPage(); y = 18; }
+  doc.setFont('helvetica','bold'); doc.setTextColor(168,0,0); doc.setFontSize(11);
+  doc.text('5. DOKUMENTASI FOTO', 14, y);
+  y += 6;
+  if(!state.photos.length){
+    doc.setFont('helvetica','normal'); doc.setTextColor(80,80,80); doc.setFontSize(9);
+    doc.text('Tidak ada foto yang dilampirkan.', 14, y);
+  }else{
+    const colW = 86;
+    for(let i = 0; i < state.photos.length; i += 2){
+      const pair = state.photos.slice(i, i + 2);
+      const heights = pair.map(p=>{
+        const props = doc.getImageProperties(p.data);
+        return Math.min(75, colW * props.height / props.width);
+      });
+      const rowMaxH = Math.max(...heights);
+      if(y + rowMaxH + 14 > 282){ doc.addPage(); y = 18; }
+      pair.forEach((p, colIdx)=>{
+        const x = 14 + colIdx * 96;
+        const h = heights[colIdx];
+        doc.addImage(p.data, 'JPEG', x, y, colW, h, undefined, 'FAST');
+        doc.setFont('helvetica','normal'); doc.setTextColor(50,50,50); doc.setFontSize(8);
+        doc.text(cleanAscii(`Foto ${i+colIdx+1} (${p.cat}) - ${p.time}`), x, y + h + 4.5);
+      });
+      y += rowMaxH + 12;
+    }
+  }
+
+  lastPdfName = `BIG-MAHJONG-Laporan-Harian-${state.date}.pdf`;
+  lastPdfBlob = doc.output('blob');
+  const url = URL.createObjectURL(lastPdfBlob);
+  const a = document.createElement('a'); a.href = url; a.download = lastPdfName; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 60000);
+  document.getElementById('sharePdfBtn').disabled = false;
+  document.getElementById('emailPdfBtn').disabled = false;
+  document.getElementById('exportStatus').textContent = 'PDF lengkap berhasil dibuat & diunduh: ' + lastPdfName;
+}
+
+// ---------- EXPORT EXCEL (.xlsx) ----------
+function exportExcel(){
+  const sum = getSummary();
+  const cashIn = sum.byPay['Cash']||0;
+  const expected = (state.cash.modal||0) + cashIn - (state.cash.expense||0);
+  const diff = (state.cash.actual||0) - expected;
+
+  if(!window.XLSX){
+    const rows = [['No','Pelanggan','Permainan','Jam','Omzet Permainan','Item F&B','Omzet F&B','Subtotal','Metode']];
+    state.transactions.forEach((t,i)=>{
+      rows.push([i+1, t.customer, t.gameLabel, t.gameHours, t.gameTotal, t.fnbItems.map(x=>`${x.name} x${x.qty}`).join('; '), t.fnbTotal, t.subtotal, t.payment]);
+    });
+    const csv = rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `BIG-MAHJONG-Laporan-${state.date}.csv`; a.click();
+    document.getElementById('exportStatus').textContent = 'Mode offline: Laporan diekspor sebagai CSV.';
+    return;
+  }
+
+  const wb = XLSX.utils.book_new();
+  const s1 = [
+    ['BIG MAHJONG — LAPORAN OPERASIONAL & OMZET HARIAN'],
+    ['Tanggal Operasional', formatIndoDate(state.date)],
+    ['Petugas', state.petugas || '-'],
+    ['Admin', state.admin || '-'],
+    ['Lokasi GPS', state.geo || '-'],
+    [],
+    ['RINGKASAN OMZET', 'NILAI'],
+    ['Total Pelanggan', sum.totalCust],
+    ['Total Jam Bermain', sum.totalHours],
+    ['Total Omzet Permainan (Rp)', sum.totalGame],
+    ['Total Penjualan F&B (Rp)', sum.totalFnb],
+    ['GRAND TOTAL OMZET (Rp)', sum.grandTotal],
+    [],
+    ['REKAP METODE PEMBAYARAN', 'NOMINAL (Rp)'],
+    ...Object.entries(sum.byPay),
+    [],
+    ['REKONSILIASI KAS LACI', 'NOMINAL (Rp)'],
+    ['Modal Awal / Petty Cash', state.cash.modal],
+    ['Pemasukan Tunai (Cash)', cashIn],
+    ['Pengeluaran Kas', state.cash.expense],
+    ['Kas Seharusnya di Laci', expected],
+    ['Uang Fisik Dihitung', state.cash.actual],
+    ['Selisih Kas', diff],
+    ['Catatan Kas', state.cash.note || '-']
+  ];
+  const ws1 = XLSX.utils.aoa_to_sheet(s1); ws1['!cols'] = [{wch:30},{wch:28}];
+  XLSX.utils.book_append_sheet(wb, ws1, 'Ringkasan_Harian');
+
+  const s2 = [
+    ['No','Nama Pelanggan','Paket Permainan','Durasi (Jam)','Omzet Permainan (Rp)','Rincian F&B','Omzet F&B (Rp)','Subtotal (Rp)','Metode Pembayaran'],
+    ...state.transactions.map((t,i)=>[
+      i+1, t.customer, t.gameLabel, t.gameHours, t.gameTotal,
+      t.fnbItems.map(x=>`${x.name} (${x.qty})`).join(', ') || '-',
+      t.fnbTotal, t.subtotal, t.payment
+    ]),
+    ['TOTAL','','', sum.totalHours, sum.totalGame, '', sum.totalFnb, sum.grandTotal, '']
+  ];
+  const ws2 = XLSX.utils.aoa_to_sheet(s2); ws2['!cols'] = [{wch:5},{wch:18},{wch:26},{wch:12},{wch:18},{wch:34},{wch:15},{wch:15},{wch:18}];
+  XLSX.utils.book_append_sheet(wb, ws2, 'Detail_Transaksi');
+
+  const s3 = [['No','Pelanggan','Nama Item F&B','Qty','Harga Satuan (Rp)','Total (Rp)']];
+  let fIdx = 1;
+  state.transactions.forEach(t=>{ t.fnbItems.forEach(it=>{ s3.push([fIdx++, t.customer, it.name, it.qty, it.price, it.total]); }); });
+  const ws3 = XLSX.utils.aoa_to_sheet(s3); ws3['!cols'] = [{wch:5},{wch:18},{wch:28},{wch:8},{wch:16},{wch:16}];
+  XLSX.utils.book_append_sheet(wb, ws3, 'Rincian_FnB');
+
+  const s4 = [
+    ['ABSENSI KARYAWAN'],
+    ['Nama','Peran','Waktu Shift','Jam Masuk','Jam Pulang','Status'],
+    ...state.attendance.map(a=>[a.name, a.role, a.shift, a.checkIn, a.checkOut, a.status]),
+    [],
+    ['CHECKLIST BUKA & TUTUP TOKO (TERMASUK CUSTOM)'],
+    ['Sesi','Item Checklist','Status']
+  ];
+  ['Buka','Tutup'].forEach(mode=>{
+    (settings.tasks[mode]||[]).forEach(t=>{
+      s4.push([mode, t, (state.checks[mode] && state.checks[mode][t]) ? 'Selesai' : 'Belum']);
+    });
+  });
+  const ws4 = XLSX.utils.aoa_to_sheet(s4); ws4['!cols'] = [{wch:18},{wch:40},{wch:22},{wch:12},{wch:12},{wch:12}];
+  XLSX.utils.book_append_sheet(wb, ws4, 'Absensi_Checklist');
+
+  const fname = `BIG-MAHJONG-Laporan-Harian-${state.date}.xlsx`;
+  XLSX.writeFile(wb, fname);
+  document.getElementById('exportStatus').textContent = 'File Excel (.xlsx) berhasil dibuat & diunduh: ' + fname;
+}
+
+async function shareGeneratedPdf(){
+  if(!lastPdfBlob) return;
+  const file = new File([lastPdfBlob], lastPdfName, {type:'application/pdf'});
+  try{
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:'Laporan BIG MAHJONG', text:`Laporan harian BIG MAHJONG tanggal ${state.date}`});
+      return;
+    }
+  }catch(e){ if(e.name==='AbortError') return; }
+  alert('Browser ini belum mendukung berbagi file langsung. File PDF sudah diunduh dan siap dilampirkan.');
+}
+
+async function emailGeneratedPdf(){
+  if(!lastPdfBlob) return;
+  const file = new File([lastPdfBlob], lastPdfName, {type:'application/pdf'});
+  try{
+    if(navigator.canShare && navigator.canShare({files:[file]})){
+      await navigator.share({files:[file], title:`Laporan BIG MAHJONG ${state.date}`, text:`Terlampir laporan harian BIG MAHJONG tanggal ${state.date}.`});
+      return;
+    }
+  }catch(e){ if(e.name==='AbortError') return; }
+  window.location.href = `mailto:?subject=${encodeURIComponent('Laporan Harian BIG MAHJONG ' + state.date)}&body=${encodeURIComponent('Silakan lampirkan file ' + lastPdfName + ' dari folder Unduhan.')}`;
+}
+
+function renderAll(){
+  renderGamePackages();
+  renderAttendance();
+  renderChecklists();
+  renderTransactions();
+  renderPhotos();
+  renderWaPreview();
+}
+
+document.getElementById('reportDate').addEventListener('change', e=>{ if(e.target.value) loadStateForDate(e.target.value); });
+document.getElementById('petugasList').addEventListener('input', e=>{ state.petugas = e.target.value; saveState(); renderWaPreview(); });
+document.getElementById('adminName').addEventListener('input', e=>{ state.admin = e.target.value; saveState(); renderWaPreview(); });
+
+loadStateForDate(todayISO());
+</script>
+</body>
+</html>

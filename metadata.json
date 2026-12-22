@@ -1,0 +1,6 @@
+{
+  "name": "BIG MAHJONG Operasional",
+  "description": "Sistem operasional harian, absensi, checklist custom, lembar kerja Excel interaktif dengan macro, grafik statistik, dan penutupan omzet & kas yang mendukung offline serta instalasi ke Android & iPhone.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

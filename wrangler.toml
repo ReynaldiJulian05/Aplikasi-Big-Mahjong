@@ -1,0 +1,34 @@
+# Cloudflare Pages configuration template for BIG MAHJONG Operasional v4
+# Deploy with: npx wrangler pages deploy dist
+
+name = "big-mahjong-operasional"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-02-01"
+
+[vars]
+STORAGE_LIMIT_MB = "500"
+RETENTION_DAYS = "90"
+
+# Optional D1 Database binding (recommended for structured reports & audit logs)
+# Create with: npx wrangler d1 create big_mahjong_db
+# Apply schema: npx wrangler d1 execute big_mahjong_db --file=./schema.sql
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "big_mahjong_db"
+# database_id = "YOUR_D1_DATABASE_ID"
+
+# Optional KV Namespace fallback (if not using D1)
+# Create with: npx wrangler kv namespace create REPORTS_KV
+# [[kv_namespaces]]
+# binding = "REPORTS_KV"
+# id = "YOUR_KV_NAMESPACE_ID"
+
+# Optional R2 Bucket for temporary watermarked operational photos
+# Create with: npx wrangler r2 bucket create big-mahjong-photos
+# Configure a 90-day Object Lifecycle Rule in R2 dashboard for automatic TTL cleanup.
+# [[r2_buckets]]
+# binding = "PHOTOS_BUCKET"
+# bucket_name = "big-mahjong-photos"
+
+# Optional secret token (set via Cloudflare Dashboard -> Settings -> Environment Variables):
+# npx wrangler pages secret put API_ACCESS_TOKEN
