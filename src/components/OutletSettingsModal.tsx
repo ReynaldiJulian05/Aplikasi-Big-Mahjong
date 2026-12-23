@@ -1,8 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Cloud,
   Download,
   HardDrive,
+  ImageOff,
   ImagePlus,
   KeyRound,
   Palette,
@@ -19,7 +20,16 @@ import {
 } from '../types';
 import { hashPin, shiftDateISO } from '../utils/operations';
 import { formatBytes, loadAllDailyStates } from '../utils/storage';
-import { downloadJsonBackup } from '../utils/exporters';
+import { downloadFilteredJsonBackup } from '../utils/exporters';
+import {
+  BackupCategories,
+  BackupDateFilterMode,
+  BackupRestoreMode,
+  buildFilteredBackupPayload,
+  createAllBackupCategories,
+  ParsedBackupSummary,
+} from '../utils/jsonBackup';
+import { JsonBackupPanel } from './JsonBackupPanel';
 
 interface OutletSettingsModalProps {
   open: boolean;
@@ -30,6 +40,19 @@ interface OutletSettingsModalProps {
   onClose: () => void;
   onSaveSettings: (next: AppSettings) => void;
   onPurgeOldData: (cutoffIso: string) => number;
+  onClearAllPhotos?: () => Promise<{ removedPhotos: number; freedBytes: number }>;
+  onClearOfflineCaches?: () => Promise<{ deletedCaches: number; unregisteredSw: number }>;
+  onClearAllLocalStorage?: (opts: { resetSettings: boolean }) => Promise<{
+    deletedDays: number;
+    deletedCaches: number;
+  }>;
+  onRestoreJsonBackup?: (args: {
+    summary: ParsedBackupSummary;
+    categories: BackupCategories;
+    dateFilterMode: BackupDateFilterMode;
+    customDates: string[];
+    restoreMode: BackupRestoreMode;
+  }) => void;
   onOpenSelectiveReset?: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
@@ -43,6 +66,10 @@ export const OutletSettingsModal: React.FC<OutletSettingsModalProps> = ({
   onClose,
   onSaveSettings,
   onPurgeOldData,
+  onClearAllPhotos,
+  onClearOfflineCaches,
+  onClearAllLocalStorage,
+  onRestoreJsonBackup,
   onOpenSelectiveReset,
   onNotify,
 }) => {
@@ -55,6 +82,35 @@ export const OutletSettingsModal: React.FC<OutletSettingsModalProps> = ({
   const [localQuotaMb, setLocalQuotaMb] = useState(String(settings.localQuotaMb));
   const [newPin, setNewPin] = useState('');
   const [purgeDays, setPurgeDays] = useState(60);
+  const [confirmClearPhotos, setConfirmClearPhotos] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [backupBeforeClear, setBackupBeforeClear] = useState(true);
+  const [resetSettingsToo, setResetSettingsToo] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
+  const [exportCategories, setExportCategories] = useState<BackupCategories>(() =>
+    createAllBackupCategories(true),
+  );
+  const [exportDateFilter, setExportDateFilter] = useState<BackupDateFilterMode>('all');
+
+  useEffect(() => {
+    if (!open) return;
+    setName(settings.branding.outletName);
+    setTagline(settings.branding.tagline);
+    setPreset(settings.branding.preset);
+    setLogoDataUrl(settings.branding.logoDataUrl);
+    setCloudSyncEnabled(settings.cloudSyncEnabled);
+    setLocalQuotaMb(String(settings.localQuotaMb));
+  }, [open, settings]);
+
+  const archiveMap = useMemo(() => {
+    if (!open) return {} as Record<string, DailyState>;
+    const map: Record<string, DailyState> = {};
+    loadAllDailyStates().forEach((d) => {
+      map[d.date] = d;
+    });
+    map[currentState.date] = currentState;
+    return map;
+  }, [open, currentState]);
 
   if (!open) return null;
 
@@ -110,13 +166,33 @@ export const OutletSettingsModal: React.FC<OutletSettingsModalProps> = ({
     onNotify('info', 'PIN Owner dihapus. Anda dapat membuat PIN baru kapan saja.');
   };
 
-  const handleExportAndPurge = () => {
+  const downloadFullBackup = () => {
     const allDays = loadAllDailyStates();
-    const archiveMap: Record<string, DailyState> = {};
+    const map: Record<string, DailyState> = {};
     allDays.forEach((d) => {
-      archiveMap[d.date] = d;
+      map[d.date] = d;
     });
-    const fn = downloadJsonBackup(currentState, settings, archiveMap);
+    map[currentState.date] = currentState;
+    const payload = buildFilteredBackupPayload(
+      currentState,
+      settings,
+      map,
+      exportCategories,
+      exportDateFilter,
+    );
+    return downloadFilteredJsonBackup(payload, settings.branding.outletName, currentState.date);
+  };
+
+  const handleExportAndPurge = () => {
+    const fn = downloadFullBackup();
+    if (purgeDays === 0) {
+      const deleted = onPurgeOldData('ALL_PAST');
+      onNotify(
+        'success',
+        `Backup diunduh (${fn}). ${deleted} laporan hari sebelumnya dibersihkan.`,
+      );
+      return;
+    }
     const cutoff = shiftDateISO(todayIso, -purgeDays);
     const deleted = onPurgeOldData(cutoff);
     onNotify(
@@ -125,7 +201,62 @@ export const OutletSettingsModal: React.FC<OutletSettingsModalProps> = ({
     );
   };
 
-  const pctBar = Math.min(100, Math.max(2, storageStatus.percent));
+  const handleConfirmClearPhotos = async () => {
+    if (!onClearAllPhotos || isClearing) return;
+    setIsClearing(true);
+    try {
+      const res = await onClearAllPhotos();
+      setConfirmClearPhotos(false);
+      onNotify(
+        'success',
+        res.removedPhotos > 0
+          ? `${res.removedPhotos} foto dokumentasi dihapus (${formatBytes(res.freedBytes)} dibebaskan). Data transaksi & kas tetap aman.`
+          : 'Tidak ada foto tersimpan untuk dihapus.',
+      );
+    } finally {
+      setIsClearing(false);
+    }
+  };
+
+  const handleConfirmClearAll = async () => {
+    if (!onClearAllLocalStorage || isClearing) return;
+    setIsClearing(true);
+    try {
+      let backupInfo = '';
+      if (backupBeforeClear) {
+        const fn = downloadFullBackup();
+        backupInfo = ` Backup diunduh (${fn}).`;
+      }
+      const res = await onClearAllLocalStorage({ resetSettings: resetSettingsToo });
+      setConfirmClearAll(false);
+      setResetSettingsToo(false);
+      onNotify(
+        'success',
+        `Penyimpanan lokal dikosongkan ke 0% (${res.deletedDays} laporan & ${res.deletedCaches} cache dibersihkan).${backupInfo}`,
+      );
+    } finally {
+      setIsClearing(false);
+    }
+  };
+
+  const handleClearCachesOnly = async () => {
+    if (!onClearOfflineCaches || isClearing) return;
+    setIsClearing(true);
+    try {
+      const res = await onClearOfflineCaches();
+      onNotify(
+        'success',
+        `Cache offline dibersihkan (${res.deletedCaches} cache, ${res.unregisteredSw} service worker). Laporan & foto tetap aman.`,
+      );
+    } finally {
+      setIsClearing(false);
+    }
+  };
+
+  const pctBar = storageStatus.percent <= 0 ? 0 : Math.min(100, Math.max(1.5, storageStatus.percent));
+  const hasPhotos = (storageStatus.photoCount ?? 0) > 0 || (storageStatus.photoBytes ?? 0) > 0;
+  const hasOfflineCache = (storageStatus.browserOtherBytes ?? 0) > 0;
+  const hasAnyStoredData = storageStatus.usedBytes > 0 || storageStatus.recordCount > 0;
 
   return (
     <div
@@ -306,12 +437,12 @@ export const OutletSettingsModal: React.FC<OutletSettingsModalProps> = ({
               Penyimpanan &amp; Sinkronisasi Opsional
             </h4>
 
-            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
+            <div className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-slate-800">
                   Pemakaian {storageStatus.source === 'cloud' ? 'Cloud (Cloudflare)' : 'Lokal (Browser)'}
                 </span>
-                <span className="font-mono tabular-nums text-slate-600">
+                <span className="font-mono tabular-nums text-slate-700 font-semibold">
                   {formatBytes(storageStatus.usedBytes)} / {formatBytes(storageStatus.limitBytes)} ({storageStatus.percent}%)
                 </span>
               </div>
@@ -327,6 +458,31 @@ export const OutletSettingsModal: React.FC<OutletSettingsModalProps> = ({
                   style={{ width: `${pctBar}%` }}
                 />
               </div>
+              {storageStatus.source !== 'cloud' && (
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/80 text-[11px]">
+                  <div>
+                    <p className="text-slate-500">Laporan Teks</p>
+                    <p className="font-mono tabular-nums font-semibold text-slate-800">
+                      {formatBytes(storageStatus.reportBytes ?? 0)}
+                    </p>
+                    <p className="text-[10px] text-slate-500">{storageStatus.recordCount} hari</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Foto Dokumentasi</p>
+                    <p className="font-mono tabular-nums font-semibold text-slate-800">
+                      {formatBytes(storageStatus.photoBytes ?? 0)}
+                    </p>
+                    <p className="text-[10px] text-slate-500">{storageStatus.photoCount ?? 0} foto</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Cache / Browser</p>
+                    <p className="font-mono tabular-nums font-semibold text-slate-800">
+                      {formatBytes(storageStatus.browserOtherBytes ?? 0)}
+                    </p>
+                    <p className="text-[10px] text-slate-500">offline &amp; sistem</p>
+                  </div>
+                </div>
+              )}
               <p className="text-[11px] text-slate-500">
                 {storageStatus.recordCount} laporan harian tersimpan
                 {storageStatus.oldestDate ? ` · tertua sejak ${storageStatus.oldestDate}` : ''}
@@ -371,30 +527,183 @@ export const OutletSettingsModal: React.FC<OutletSettingsModalProps> = ({
               />
             </div>
 
-            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="text-slate-600 font-medium">Bersihkan lebih lama dari</span>
-                <select
-                  value={purgeDays}
-                  onChange={(e) => setPurgeDays(Number(e.target.value))}
-                  aria-label="Rentang hari pembersihan data lama"
-                  className="px-2 py-1 border border-slate-300 rounded-md font-semibold"
+            <div className="pt-2 border-t border-slate-100 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-600 font-medium">Hapus arsip</span>
+                  <select
+                    value={purgeDays}
+                    onChange={(e) => setPurgeDays(Number(e.target.value))}
+                    aria-label="Rentang hari pembersihan data lama"
+                    className="px-2 py-1 border border-slate-300 rounded-md font-semibold"
+                  >
+                    <option value={0}>Semua hari lalu</option>
+                    <option value={7}>Lebih dari 7 hari</option>
+                    <option value={30}>Lebih dari 30 hari</option>
+                    <option value={60}>Lebih dari 60 hari</option>
+                    <option value={90}>Lebih dari 90 hari</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportAndPurge}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-800 font-semibold cursor-pointer"
                 >
-                  <option value={30}>30 hari</option>
-                  <option value={60}>60 hari</option>
-                  <option value={90}>90 hari</option>
-                </select>
+                  <Download className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Ekspor &amp; Hapus Arsip
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={handleExportAndPurge}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-800 font-semibold cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <Trash2 className="w-3.5 h-3.5" />
-                Ekspor &amp; Hapus Data Lama
-              </button>
+
+              {onClearAllPhotos && (
+                <div className="rounded-lg border border-slate-200 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-slate-800">Hapus Semua Foto Dokumentasi</p>
+                      <p className="text-[11px] text-slate-500">
+                        Mengosongkan foto semua tanggal (transaksi, buku kas, &amp; absensi tetap utuh).
+                      </p>
+                    </div>
+                    {!confirmClearPhotos && (
+                      <button
+                        type="button"
+                        disabled={!hasPhotos || isClearing}
+                        onClick={() => setConfirmClearPhotos(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      >
+                        <ImageOff className="w-3.5 h-3.5" />
+                        Hapus Foto Saja
+                      </button>
+                    )}
+                  </div>
+                  {confirmClearPhotos && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <span className="text-[11px] font-medium text-amber-900">
+                        Hapus {storageStatus.photoCount ?? 0} foto tersimpan ({formatBytes(storageStatus.photoBytes ?? 0)})?
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearPhotos(false)}
+                          className="px-2.5 py-1 rounded-md border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isClearing}
+                          onClick={handleConfirmClearPhotos}
+                          className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          {isClearing ? 'Menghapus...' : 'Ya, Hapus Foto'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {onClearOfflineCaches && (
+                <div className="rounded-lg border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-slate-800">Hapus Cache Offline Browser</p>
+                    <p className="text-[11px] text-slate-500">
+                      Membersihkan cache aset offline aplikasi ({formatBytes(storageStatus.browserOtherBytes ?? 0)}). Semua laporan &amp; foto tetap utuh.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!hasOfflineCache || isClearing}
+                    onClick={handleClearCachesOnly}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 font-semibold transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                  >
+                    <HardDrive className="w-3.5 h-3.5" />
+                    Hapus Cache
+                  </button>
+                </div>
+              )}
+
+              {onClearAllLocalStorage && (
+                <div className="rounded-lg border border-red-200 bg-red-50/40 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-red-900">Kosongkan Penyimpanan Lokal (Reset ke 0%)</p>
+                      <p className="text-[11px] text-red-800/80">
+                        Menghapus seluruh laporan harian, foto, database IndexedDB, dan cache offline browser agar kembali 0%.
+                      </p>
+                    </div>
+                    {!confirmClearAll && (
+                      <button
+                        type="button"
+                        disabled={!hasAnyStoredData || isClearing}
+                        onClick={() => setConfirmClearAll(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-red-300 bg-white hover:bg-red-700 hover:text-white hover:border-red-700 text-red-800 font-semibold transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Kosongkan ke 0%
+                      </button>
+                    )}
+                  </div>
+
+                  {confirmClearAll && (
+                    <div className="pt-2.5 border-t border-red-200/80 space-y-2.5">
+                      <label className="flex items-start gap-2 cursor-pointer text-[11px] text-slate-800">
+                        <input
+                          type="checkbox"
+                          checked={backupBeforeClear}
+                          onChange={(e) => setBackupBeforeClear(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300"
+                        />
+                        <span>Unduh backup otomatis (<strong>.json</strong>) terlebih dahulu sebelum menghapus</span>
+                      </label>
+                      <label className="flex items-start gap-2 cursor-pointer text-[11px] text-slate-800">
+                        <input
+                          type="checkbox"
+                          checked={resetSettingsToo}
+                          onChange={(e) => setResetSettingsToo(e.target.checked)}
+                          className="mt-0.5 rounded border-slate-300"
+                        />
+                        <span>Reset juga pengaturan outlet, katalog paket/F&amp;B, checklist custom, &amp; PIN Owner</span>
+                      </label>
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearAll(false)}
+                          className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isClearing}
+                          onClick={handleConfirmClearAll}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-700 hover:bg-red-800 text-white font-semibold cursor-pointer disabled:opacity-60"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          {isClearing ? 'Mengosongkan...' : 'Ya, Kosongkan ke 0%'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
+
+            {onRestoreJsonBackup && (
+              <div className="pt-2 border-t border-slate-100">
+                <JsonBackupPanel
+                  currentState={currentState}
+                  settings={settings}
+                  archiveDays={archiveMap}
+                  exportCategories={exportCategories}
+                  onChangeExportCategories={setExportCategories}
+                  exportDateFilter={exportDateFilter}
+                  onChangeExportDateFilter={setExportDateFilter}
+                  onRestoreBackup={onRestoreJsonBackup}
+                  onNotify={onNotify}
+                />
+              </div>
+            )}
 
             {onOpenSelectiveReset && (
               <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">

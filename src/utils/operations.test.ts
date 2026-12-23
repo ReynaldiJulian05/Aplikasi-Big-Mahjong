@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   buildWaText,
   computeCashLedger,
@@ -32,6 +34,14 @@ import {
   serializeDailyToHybridTxt,
   serializeMultiDaysToHybridTxt,
 } from './txtArchive';
+import { computeStorageBreakdownBytes } from './storage';
+import {
+  applyBackupImportToDaily,
+  applyBackupImportToSettings,
+  buildFilteredBackupPayload,
+  createAllBackupCategories,
+  parseAndInspectJsonBackup,
+} from './jsonBackup';
 import {
   applySelectiveResetToDaily,
   applySelectiveResetToSettings,
@@ -387,3 +397,89 @@ test('computeRecapPeriod excludes uncounted days from totalCashVariance while pr
   assert.equal(recap.dailyRows[1].cashCounted, true);
   assert.equal(recap.dailyRows[1].cashDiff, -5000);
 });
+
+test('computeStorageBreakdownBytes accurately splits reports, photos, and browser cache overhead', () => {
+  const full = computeStorageBreakdownBytes(120_000, 9_500_000, 10_485_760);
+  assert.equal(full.reportBytes, 120_000);
+  assert.equal(full.photoBytes, 9_500_000);
+  assert.equal(full.browserOtherBytes, 10_485_760 - 9_620_000);
+  assert.equal(full.usedBytes, 10_485_760);
+
+  // After clearing everything to zero
+  const empty = computeStorageBreakdownBytes(0, 0, 0);
+  assert.equal(empty.usedBytes, 0);
+  assert.equal(empty.browserOtherBytes, 0);
+
+  // Estimate smaller than direct bytes clamps overhead to 0 without losing direct total
+  const clamped = computeStorageBreakdownBytes(5000, 15000, 2000);
+  assert.equal(clamped.browserOtherBytes, 0);
+  assert.equal(clamped.usedBytes, 20000);
+});
+
+test('parseAndInspectJsonBackup reads the attached BIG-MAHJONG backup JSON accurately', () => {
+  const backupPath = path.resolve(
+    process.cwd(),
+    'public/assets/aistudio/BIG-MAHJONG-Backup-2026-12-23_37763f29.json',
+  );
+  const raw = fs.readFileSync(backupPath, 'utf-8');
+  const summary = parseAndInspectJsonBackup(raw);
+  assert.equal(summary.outlet, 'BIG MAHJONG');
+  assert.equal(summary.stateDate, '2026-12-23');
+  assert.equal(summary.counts.gamePackages, 3);
+  assert.equal(summary.counts.fnbMenu, 8);
+  assert.equal(summary.counts.tasksBuka, 5);
+  assert.equal(summary.counts.tasksTutup, 5);
+  assert.equal(summary.available.gamePackages, true);
+  assert.equal(summary.available.fnbMenu, true);
+  assert.equal(summary.available.customChecklists, true);
+  assert.equal(summary.available.brandingAndPrefs, true);
+  assert.equal(summary.available.photos, false);
+});
+
+test('buildFilteredBackupPayload and selective restore honor categories, date filters, and merge/replace', () => {
+  const today = makeState([sampleTx({ id: 't1', gameTotal: 50000, fnbItems: [] })], '2026-12-23');
+  today.photos = [{ id: 'p1', cat: 'Tutup Toko', time: '22:00', data: 'data:image/jpeg;base64,abc' }];
+  const past = makeState([sampleTx({ id: 'p_tx', gameTotal: 75000, fnbItems: [] })], '2026-12-22');
+  const settings = createDefaultSettings();
+  settings.branding.outletName = 'TEST OUTLET';
+
+  // Export without photos & all dates
+  const catsNoPhoto = { ...createAllBackupCategories(true), photos: false };
+  const payload = buildFilteredBackupPayload(
+    today,
+    settings,
+    { '2026-12-22': past, '2026-12-23': today },
+    catsNoPhoto,
+    'all',
+  );
+  assert.equal(payload.state?.photos, undefined);
+  assert.equal(payload.archiveDays?.['2026-12-22']?.photos, undefined);
+  assert.equal(payload.archiveDays?.['2026-12-22']?.transactions?.length, 1);
+  assert.equal(payload.settings?.gamePackages?.length, settings.gamePackages.length);
+
+  // Restore into a fresh empty day (merge keeps existing tx without duplicating)
+  const fresh = makeState([sampleTx({ id: 't1', gameTotal: 50000, fnbItems: [] })], '2026-12-23');
+  const incoming = {
+    ...today,
+    transactions: [
+      sampleTx({ id: 't1', gameTotal: 50000, fnbItems: [] }),
+      sampleTx({ id: 't2', gameTotal: 90000, fnbItems: [] }),
+    ],
+  };
+  const merged = applyBackupImportToDaily(fresh, incoming, catsNoPhoto, 'merge');
+  assert.equal(merged.transactions.length, 2);
+
+  // Restore settings with ONLY brandingAndPrefs checked leaves menu untouched
+  const altSettings = createDefaultSettings();
+  altSettings.fnbMenu = [];
+  altSettings.branding.outletName = 'ORIGINAL';
+  const nextSettings = applyBackupImportToSettings(
+    altSettings,
+    settings,
+    { ...createAllBackupCategories(false), brandingAndPrefs: true },
+  );
+  assert.equal(nextSettings.branding.outletName, 'TEST OUTLET');
+  assert.equal(nextSettings.fnbMenu.length, 0);
+});
+
+

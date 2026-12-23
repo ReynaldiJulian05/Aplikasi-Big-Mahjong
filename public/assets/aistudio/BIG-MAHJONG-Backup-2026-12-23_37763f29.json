@@ -1,0 +1,148 @@
+{
+  "exportedAt": "2026-12-23T06:02:10.343Z",
+  "outlet": "BIG MAHJONG",
+  "state": {
+    "date": "2026-12-23",
+    "createdAt": "2026-12-23T06:01:44.917Z",
+    "updatedAt": "2026-12-23T06:01:44.917Z",
+    "petugas": "",
+    "admin": "",
+    "geo": "",
+    "attendance": [],
+    "checks": {
+      "Buka": {},
+      "Tutup": {}
+    },
+    "transactions": [],
+    "cash": {
+      "modal": 200000,
+      "expense": 0,
+      "actual": 0,
+      "physicalCounted": false,
+      "note": ""
+    },
+    "cashEntries": [],
+    "photos": [],
+    "auditLog": []
+  },
+  "settings": {
+    "gamePackages": [
+      {
+        "id": "pkg_hh",
+        "name": "Happy Hour Weekend 2 Jam",
+        "mode": "flat",
+        "defaultHours": 2,
+        "defaultPrice": 80000
+      },
+      {
+        "id": "pkg_reg",
+        "name": "Meja Regular",
+        "mode": "hourly",
+        "defaultHours": 1,
+        "defaultPrice": 50000
+      },
+      {
+        "id": "pkg_vip",
+        "name": "Meja VIP",
+        "mode": "hourly",
+        "defaultHours": 1,
+        "defaultPrice": 75000
+      }
+    ],
+    "fnbMenu": [
+      {
+        "id": "fnb_mineral",
+        "name": "Le Minerale",
+        "price": 5000,
+        "cat": "Minuman",
+        "stock": 24,
+        "lowStockThreshold": 8
+      },
+      {
+        "id": "fnb_cola",
+        "name": "Coca Cola",
+        "price": 8000,
+        "cat": "Minuman",
+        "stock": 18,
+        "lowStockThreshold": 6
+      },
+      {
+        "id": "fnb_taro",
+        "name": "Taro Net",
+        "price": 15000,
+        "cat": "Snack",
+        "stock": 15,
+        "lowStockThreshold": 5
+      },
+      {
+        "id": "fnb_choco_coin",
+        "name": "Chocolate Cheezy Coin",
+        "price": 22000,
+        "cat": "Snack",
+        "stock": 12,
+        "lowStockThreshold": 4
+      },
+      {
+        "id": "fnb_spec_coin",
+        "name": "Spesial Cheezy Coin",
+        "price": 22000,
+        "cat": "Snack",
+        "stock": 12,
+        "lowStockThreshold": 4
+      },
+      {
+        "id": "fnb_guinness",
+        "name": "Bir Guinness Can",
+        "price": 35000,
+        "cat": "Minuman",
+        "stock": 12,
+        "lowStockThreshold": 4
+      },
+      {
+        "id": "fnb_popmie",
+        "name": "Pop Mie Ayam Bawang / Pedas",
+        "price": 15000,
+        "cat": "Makanan",
+        "stock": 20,
+        "lowStockThreshold": 6
+      },
+      {
+        "id": "fnb_begadang",
+        "name": "Paket Begadang (Pop Mie+Mineral+Kacang)",
+        "price": 30000,
+        "cat": "Paket",
+        "stock": 10,
+        "lowStockThreshold": 3
+      }
+    ],
+    "tasks": {
+      "Buka": [
+        "Meja & 144 tile per set bersih dan kering",
+        "Toilet bersih & plastik sampah sudah diganti",
+        "Air panas penuh & peralatan siap",
+        "Stok Mineral, Snack, Pop Mie lengkap",
+        "Modal awal (Petty Cash) & mesin EDC siap"
+      ],
+      "Tutup": [
+        "Sampah dibuang & lantai dipel bersih",
+        "Set tile lengkap (144 per set) & meja rapi",
+        "AC, lampu, dan perangkat listrik mati",
+        "Rekap omzet & hitung uang fisik laci selesai",
+        "Foto ruangan & laporan terkirim ke grup WA"
+      ]
+    },
+    "branding": {
+      "outletName": "BIG MAHJONG",
+      "tagline": "Bersih = Hoki Lancar",
+      "logoDataUrl": null,
+      "preset": "crimson",
+      "primaryHex": "#991B1B",
+      "darkHex": "#7F1D1D",
+      "softHex": "#FEF2F2"
+    },
+    "ownerPinHash": null,
+    "cloudSyncEnabled": false,
+    "localQuotaMb": 4.5
+  },
+  "archiveDays": {}
+}

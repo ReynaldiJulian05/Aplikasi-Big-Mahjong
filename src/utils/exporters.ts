@@ -1790,4 +1790,18 @@ export function downloadJsonBackup(
   return filename;
 }
 
+export function downloadFilteredJsonBackup(
+  payload: unknown,
+  outletName: string,
+  dateIso: string,
+  suffix = '',
+): string {
+  const json = JSON.stringify(payload, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const tail = suffix ? `-${safeSlug(suffix)}` : '';
+  const filename = `${safeSlug(outletName)}-Backup-${dateIso}${tail}.json`;
+  triggerDownload(blob, filename);
+  return filename;
+}
+
 export { triggerDownload };

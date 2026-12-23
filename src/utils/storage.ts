@@ -195,14 +195,58 @@ export function getPreviousClosingCash(
   };
 }
 
+export function computeStorageBreakdownBytes(
+  reportBytes: number,
+  photoBytes: number,
+  estimatedUsage?: number,
+): {
+  reportBytes: number;
+  photoBytes: number;
+  browserOtherBytes: number;
+  usedBytes: number;
+} {
+  const safeReport = Math.max(0, Math.round(reportBytes));
+  const safePhoto = Math.max(0, Math.round(photoBytes));
+  const direct = safeReport + safePhoto;
+  const est = typeof estimatedUsage === 'number' && Number.isFinite(estimatedUsage)
+    ? Math.max(0, Math.round(estimatedUsage))
+    : direct;
+  const browserOtherBytes = Math.max(0, est - direct);
+  return {
+    reportBytes: safeReport,
+    photoBytes: safePhoto,
+    browserOtherBytes,
+    usedBytes: direct + browserOtherBytes,
+  };
+}
+
 export function getLocalStorageStatus(limitMb = 4.5): StorageStatusInfo {
   let usedBytes = 0;
+  let reportBytes = 0;
+  let photoBytes = 0;
+  let photoCount = 0;
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i) || '';
       const val = localStorage.getItem(key) || '';
       // UTF-16 strings use ~2 bytes/char in browser storage estimates
-      usedBytes += (key.length + val.length) * 2;
+      const entryBytes = (key.length + val.length) * 2;
+      usedBytes += entryBytes;
+      if (key.startsWith(DAILY_PREFIX)) {
+        try {
+          const parsed = JSON.parse(val) as { photos?: Array<{ data?: string }> };
+          if (Array.isArray(parsed.photos) && parsed.photos.length > 0) {
+            photoCount += parsed.photos.length;
+            const pBytes = parsed.photos.reduce((s, p) => s + ((p?.data || '').length * 2), 0);
+            photoBytes += pBytes;
+            reportBytes += Math.max(0, entryBytes - pBytes);
+          } else {
+            reportBytes += entryBytes;
+          }
+        } catch {
+          reportBytes += entryBytes;
+        }
+      }
     }
   } catch {
     usedBytes = 0;
@@ -220,8 +264,37 @@ export function getLocalStorageStatus(limitMb = 4.5): StorageStatusInfo {
     percent,
     level,
     recordCount: dates.length,
+    photoCount,
+    reportBytes,
+    photoBytes,
+    browserOtherBytes: Math.max(0, usedBytes - reportBytes - photoBytes),
     oldestDate: dates.length ? dates[dates.length - 1] : null,
   };
+}
+
+export function stripAllPhotosFromLocalDailyStates(): { updatedDays: number; removedPhotos: number; freedBytes: number } {
+  let updatedDays = 0;
+  let removedPhotos = 0;
+  let freedBytes = 0;
+  const dates = listSavedDailyDates();
+  for (const d of dates) {
+    const key = dailyStorageKey(d);
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as DailyState;
+      if (!Array.isArray(parsed.photos) || parsed.photos.length === 0) continue;
+      const next = { ...parsed, photos: [] };
+      const nextRaw = JSON.stringify(next);
+      localStorage.setItem(key, nextRaw);
+      updatedDays += 1;
+      removedPhotos += parsed.photos.length;
+      freedBytes += Math.max(0, (raw.length - nextRaw.length) * 2);
+    } catch {
+      // ignore individual corrupt/locked entries
+    }
+  }
+  return { updatedDays, removedPhotos, freedBytes };
 }
 
 export function purgeOlderThanDate(cutoffIso: string, protectDateIso: string): number {
@@ -254,6 +327,40 @@ export function deleteAllPastDailyStates(protectDateIso: string): number {
     }
   }
   return deleted;
+}
+
+export function clearAllDailyStatesFromLocal(): number {
+  let deleted = 0;
+  const dates = listSavedDailyDates();
+  for (const d of dates) {
+    try {
+      localStorage.removeItem(dailyStorageKey(d));
+      deleted += 1;
+    } catch {
+      // ignore
+    }
+  }
+  // Also catch any unexpected daily backup keys with same prefix
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(DAILY_PREFIX)) toRemove.push(k);
+    }
+    toRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // ignore
+  }
+  return deleted;
+}
+
+export function clearAllSettingsFromLocal(): void {
+  try {
+    localStorage.removeItem(SETTINGS_KEY);
+    localStorage.removeItem(PRINT_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 export function formatBytes(bytes: number): string {

@@ -263,6 +263,9 @@ export interface StorageStatusInfo {
   level: 'ok' | 'warning' | 'critical';
   recordCount: number;
   photoCount?: number;
+  reportBytes?: number;
+  photoBytes?: number;
+  browserOtherBytes?: number;
   oldestDate: string | null;
 }
 

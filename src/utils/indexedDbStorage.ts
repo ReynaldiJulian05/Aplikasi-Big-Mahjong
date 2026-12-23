@@ -1,4 +1,5 @@
 import { DailyState, PhotoRecord, StorageStatusInfo } from '../types';
+import { computeStorageBreakdownBytes } from './storage';
 import { serializeDailyToHybridTxt } from './txtArchive';
 
 const DB_NAME = 'bigmahjong_v5_db';
@@ -98,39 +99,71 @@ export async function idbGetStorageStatus(limitMb = 50): Promise<StorageStatusIn
     });
     db.close();
 
-    const reportBytes = reportMeta.reduce((s, r) => s + r.bytes, 0);
-    const photoBytes = photoMeta.reduce((s, p) => s + p.bytes, 0);
-    let usedBytes = reportBytes + photoBytes;
+    const rawReportBytes = reportMeta.reduce((s, r) => s + r.bytes, 0);
+    const rawPhotoBytes = photoMeta.reduce((s, p) => s + p.bytes, 0);
     let limitBytes = Math.max(5, limitMb) * 1024 * 1024;
+    let estimatedOverheadBytes = 0;
+
+    // Check whether any real CacheStorage caches or Service Worker registrations still exist
+    const cacheKeys =
+      typeof window !== 'undefined' && 'caches' in window
+        ? await window.caches.keys().catch(() => [] as string[])
+        : [];
+    const swRegs =
+      typeof navigator !== 'undefined' && navigator.serviceWorker?.getRegistrations
+        ? await navigator.serviceWorker.getRegistrations().catch(() => [])
+        : [];
 
     if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
       try {
-        const est = await navigator.storage.estimate();
-        if (typeof est.usage === 'number' && est.usage > usedBytes) {
-          usedBytes = est.usage;
-        }
+        const est = (await navigator.storage.estimate()) as StorageEstimate & {
+          usageDetails?: {
+            caches?: number;
+            indexedDB?: number;
+            serviceWorkerRegistrations?: number;
+          };
+        };
         if (typeof est.quota === 'number' && est.quota > 0) {
           // Use whichever soft cap is smaller so warning triggers meaningfully
           limitBytes = Math.min(est.quota, Math.max(50, limitMb) * 1024 * 1024);
+        }
+        if (cacheKeys.length === 0 && swRegs.length === 0) {
+          // Avoid reporting stale Chromium background-GC bytes after user cleared caches & SW
+          estimatedOverheadBytes = 0;
+        } else if (est.usageDetails) {
+          const cachesBytes = cacheKeys.length > 0 ? Number(est.usageDetails.caches) || 0 : 0;
+          const swBytes =
+            swRegs.length > 0 ? Number(est.usageDetails.serviceWorkerRegistrations) || 0 : 0;
+          estimatedOverheadBytes = Math.max(0, Math.round(cachesBytes + swBytes));
+        } else if (typeof est.usage === 'number') {
+          estimatedOverheadBytes = Math.max(0, Math.round(est.usage - (rawReportBytes + rawPhotoBytes)));
         }
       } catch {
         // Ignore estimate errors
       }
     }
 
+    const breakdown = computeStorageBreakdownBytes(
+      rawReportBytes,
+      rawPhotoBytes,
+      rawReportBytes + rawPhotoBytes + estimatedOverheadBytes,
+    );
     const dates = reportMeta.map((r) => r.date).sort();
-    const percent = Math.min(100, Math.round((usedBytes / limitBytes) * 1000) / 10);
+    const percent = Math.min(100, Math.round((breakdown.usedBytes / limitBytes) * 1000) / 10);
     const level: StorageStatusInfo['level'] =
       percent >= 95 ? 'critical' : percent >= 80 ? 'warning' : 'ok';
 
     return {
       source: 'indexeddb',
-      usedBytes,
+      usedBytes: breakdown.usedBytes,
       limitBytes,
       percent,
       level,
       recordCount: reportMeta.length,
       photoCount: photoMeta.length,
+      reportBytes: breakdown.reportBytes,
+      photoBytes: breakdown.photoBytes,
+      browserOtherBytes: breakdown.browserOtherBytes,
       oldestDate: dates.length ? dates[0] : null,
     };
   } catch {
@@ -205,6 +238,85 @@ export async function idbDeleteAllPastReports(protectDateIso: string): Promise<n
     });
     db.close();
     return deleted;
+  } catch {
+    return 0;
+  }
+}
+
+export async function idbClearAllPhotos(): Promise<{ deletedPhotos: number; freedBytes: number }> {
+  if (!hasIndexedDb()) return { deletedPhotos: 0, freedBytes: 0 };
+  try {
+    const db = await openDb();
+    let deletedPhotos = 0;
+    let freedBytes = 0;
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_PHOTOS, 'readwrite');
+      const pStore = tx.objectStore(STORE_PHOTOS);
+      const req = pStore.getAll();
+      req.onsuccess = () => {
+        const rows = (req.result || []) as Array<{ bytes?: number; data?: string }>;
+        deletedPhotos = rows.length;
+        freedBytes = rows.reduce(
+          (s, p) => s + (Number(p.bytes) || (p.data || '').length),
+          0,
+        );
+        pStore.clear();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return { deletedPhotos, freedBytes };
+  } catch {
+    return { deletedPhotos: 0, freedBytes: 0 };
+  }
+}
+
+export async function idbClearAllData(): Promise<boolean> {
+  if (!hasIndexedDb()) return false;
+  try {
+    // Clear object stores first so even if deleteDatabase is blocked by another tab, data is gone
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_REPORTS, STORE_PHOTOS], 'readwrite');
+      tx.objectStore(STORE_REPORTS).clear();
+      tx.objectStore(STORE_PHOTOS).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // Continue to deleteDatabase attempt
+  }
+  return new Promise<boolean>((resolve) => {
+    try {
+      const delReq = indexedDB.deleteDatabase(DB_NAME);
+      delReq.onsuccess = () => resolve(true);
+      delReq.onerror = () => resolve(false);
+      delReq.onblocked = () => resolve(true);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+export async function clearBrowserCaches(): Promise<number> {
+  if (typeof window === 'undefined' || !('caches' in window)) return 0;
+  try {
+    const keys = await window.caches.keys();
+    await Promise.all(keys.map((k) => window.caches.delete(k)));
+    return keys.length;
+  } catch {
+    return 0;
+  }
+}
+
+export async function unregisterServiceWorkers(): Promise<number> {
+  if (typeof navigator === 'undefined' || !navigator.serviceWorker?.getRegistrations) return 0;
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(regs.map((r) => r.unregister()));
+    return regs.length;
   } catch {
     return 0;
   }

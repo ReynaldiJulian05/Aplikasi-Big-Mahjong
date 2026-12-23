@@ -48,6 +48,9 @@ import {
   sortTransactions,
 } from './utils/operations';
 import {
+  clearAllDailyStatesFromLocal,
+  clearAllSettingsFromLocal,
+  createEmptyDailyState,
   dailyStorageKey,
   deleteAllPastDailyStates,
   formatBytes,
@@ -61,12 +64,17 @@ import {
   saveDailyState,
   savePrintConfig,
   saveSettings,
+  stripAllPhotosFromLocalDailyStates,
 } from './utils/storage';
 import {
+  clearBrowserCaches,
+  idbClearAllData,
+  idbClearAllPhotos,
   idbDeleteAllPastReports,
   idbGetStorageStatus,
   idbPurgeOlderThan,
   idbSaveDailyReport,
+  unregisterServiceWorkers,
 } from './utils/indexedDbStorage';
 import {
   applySelectiveResetToDaily,
@@ -74,6 +82,14 @@ import {
   describeResetSummary,
   SelectiveResetOptions,
 } from './utils/selectiveReset';
+import {
+  applyBackupImportToDaily,
+  applyBackupImportToSettings,
+  BackupCategories,
+  BackupDateFilterMode,
+  BackupRestoreMode,
+  ParsedBackupSummary,
+} from './utils/jsonBackup';
 import { saveHybridTxtFile, serializeDailyToHybridTxt } from './utils/txtArchive';
 import { useRealtimeClock } from './hooks/useRealtimeClock';
 import { LockedDateBanner } from './components/LockedDateBanner';
@@ -153,6 +169,7 @@ export default function App() {
   // Storage monitoring (IndexedDB + localStorage by default; optional Cloudflare Pages API when cloudSyncEnabled === true)
   const [cloudStorageStatus, setCloudStorageStatus] = useState<StorageStatusInfo | null>(null);
   const [idbStorageStatus, setIdbStorageStatus] = useState<StorageStatusInfo | null>(null);
+  const skipNextIdbRefreshRef = useRef(false);
   const [storageWarningDismissed, setStorageWarningDismissed] = useState(false);
   const [quotaErrorTriggered, setQuotaErrorTriggered] = useState(false);
 
@@ -223,6 +240,10 @@ export default function App() {
 
   // IndexedDB storage status check
   useEffect(() => {
+    if (skipNextIdbRefreshRef.current) {
+      skipNextIdbRefreshRef.current = false;
+      return;
+    }
     let cancelled = false;
     idbGetStorageStatus(Math.max(50, settings.localQuotaMb)).then((st) => {
       if (!cancelled && st) setIdbStorageStatus(st);
@@ -262,7 +283,37 @@ export default function App() {
     };
   }, [settings.cloudSyncEnabled, archiveVersion]);
 
-  const effectiveStorageStatus = cloudStorageStatus || idbStorageStatus || localStorageStatus;
+  const effectiveStorageStatus = useMemo<StorageStatusInfo>(() => {
+    if (cloudStorageStatus) return cloudStorageStatus;
+    if (!idbStorageStatus) return localStorageStatus;
+    const reportBytes = Math.max(
+      localStorageStatus.reportBytes ?? 0,
+      idbStorageStatus.reportBytes ?? 0,
+    );
+    const photoBytes = Math.max(
+      localStorageStatus.photoBytes ?? 0,
+      idbStorageStatus.photoBytes ?? 0,
+    );
+    const browserOtherBytes = idbStorageStatus.browserOtherBytes ?? 0;
+    const usedBytes = reportBytes + photoBytes + browserOtherBytes;
+    const limitBytes = idbStorageStatus.limitBytes;
+    const percent = Math.min(100, Math.round((usedBytes / limitBytes) * 1000) / 10);
+    const level: StorageStatusInfo['level'] =
+      percent >= 95 ? 'critical' : percent >= 80 ? 'warning' : 'ok';
+    return {
+      source: 'indexeddb',
+      usedBytes,
+      limitBytes,
+      percent,
+      level,
+      recordCount: Math.max(localStorageStatus.recordCount, idbStorageStatus.recordCount),
+      photoCount: Math.max(localStorageStatus.photoCount ?? 0, idbStorageStatus.photoCount ?? 0),
+      reportBytes,
+      photoBytes,
+      browserOtherBytes,
+      oldestDate: idbStorageStatus.oldestDate || localStorageStatus.oldestDate,
+    };
+  }, [cloudStorageStatus, idbStorageStatus, localStorageStatus]);
 
   const allArchiveStates = useMemo(() => {
     const saved = loadAllDailyStates();
@@ -613,11 +664,91 @@ export default function App() {
   };
 
   const handlePurgeOldData = (cutoffIso: string): number => {
-    const deleted = purgeOlderThanDate(cutoffIso, activeOpDate);
-    idbPurgeOlderThan(cutoffIso, activeOpDate);
+    const deleted =
+      cutoffIso === 'ALL_PAST'
+        ? deleteAllPastDailyStates(activeOpDate)
+        : purgeOlderThanDate(cutoffIso, activeOpDate);
+    if (cutoffIso === 'ALL_PAST') {
+      idbDeleteAllPastReports(activeOpDate);
+    } else {
+      idbPurgeOlderThan(cutoffIso, activeOpDate);
+    }
     setQuotaErrorTriggered(false);
     setArchiveVersion((v) => v + 1);
     return deleted;
+  };
+
+  const handleClearAllPhotos = async (): Promise<{ removedPhotos: number; freedBytes: number }> => {
+    const localRes = stripAllPhotosFromLocalDailyStates();
+    const idbRes = await idbClearAllPhotos();
+    setDaily((prev) => ({ ...prev, photos: [] }));
+    setQuotaErrorTriggered(false);
+    setArchiveVersion((v) => v + 1);
+    const updatedStatus = await idbGetStorageStatus(Math.max(50, settings.localQuotaMb));
+    if (updatedStatus) setIdbStorageStatus(updatedStatus);
+    return {
+      removedPhotos: Math.max(localRes.removedPhotos, idbRes.deletedPhotos),
+      freedBytes: Math.max(localRes.freedBytes, idbRes.freedBytes),
+    };
+  };
+
+  const handleClearOfflineCaches = async (): Promise<{ deletedCaches: number; unregisteredSw: number }> => {
+    const deletedCaches = await clearBrowserCaches();
+    const unregisteredSw = await unregisterServiceWorkers();
+    setIdbStorageStatus((prev) => {
+      if (!prev) return prev;
+      const reportBytes = prev.reportBytes ?? 0;
+      const photoBytes = prev.photoBytes ?? 0;
+      const usedBytes = reportBytes + photoBytes;
+      const percent = Math.min(100, Math.round((usedBytes / prev.limitBytes) * 1000) / 10);
+      return {
+        ...prev,
+        browserOtherBytes: 0,
+        usedBytes,
+        percent,
+        level: percent >= 95 ? 'critical' : percent >= 80 ? 'warning' : 'ok',
+      };
+    });
+    return { deletedCaches, unregisteredSw };
+  };
+
+  const handleClearAllLocalStorage = async (opts: {
+    resetSettings: boolean;
+  }): Promise<{ deletedDays: number; deletedCaches: number }> => {
+    const deletedDays = clearAllDailyStatesFromLocal();
+    if (opts.resetSettings) {
+      clearAllSettingsFromLocal();
+      const freshSettings = createDefaultSettings();
+      setSettings(freshSettings);
+      setPrintConfig(loadPrintConfig());
+    }
+    await idbClearAllData();
+    const deletedCaches = await clearBrowserCaches();
+    await unregisterServiceWorkers();
+    // Reset in-memory state cleanly WITHOUT calling persistDaily() or reopening IndexedDB
+    skipNextIdbRefreshRef.current = true;
+    setDaily(createEmptyDailyState(activeOpDate));
+    setPastTxs([]);
+    setFutureTxs([]);
+    setEditingTxId(null);
+    setFlaggedIds([]);
+    setQuotaErrorTriggered(false);
+    setLastAutoSavedAt('');
+    setIdbStorageStatus({
+      source: 'indexeddb',
+      usedBytes: 0,
+      limitBytes: Math.max(50, settings.localQuotaMb) * 1024 * 1024,
+      percent: 0,
+      level: 'ok',
+      recordCount: 0,
+      photoCount: 0,
+      reportBytes: 0,
+      photoBytes: 0,
+      browserOtherBytes: 0,
+      oldestDate: null,
+    });
+    setArchiveVersion((v) => v + 1);
+    return { deletedDays, deletedCaches };
   };
 
   const handleSelectiveReset = (opts: SelectiveResetOptions) => {
@@ -686,9 +817,25 @@ export default function App() {
   };
 
   // ---------- JSON BACKUP RESTORE ----------
-  const handleImportBackup = (payload: { state?: Partial<DailyState>; settings?: AppSettings }) => {
+  const handleImportBackup = (payload: {
+    state?: Partial<DailyState>;
+    settings?: AppSettings;
+    archiveDays?: Record<string, Partial<DailyState>>;
+  }) => {
     if (payload.settings) {
       updateSettings(payload.settings);
+    }
+    if (payload.archiveDays && typeof payload.archiveDays === 'object') {
+      Object.entries(payload.archiveDays).forEach(([dateKey, doc]) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || dateKey === activeOpDate || !doc) return;
+        const merged: DailyState = {
+          ...loadDailyState(dateKey),
+          ...doc,
+          date: dateKey,
+        };
+        saveDailyState(merged);
+        idbSaveDailyReport(merged, payload.settings?.branding?.outletName || settings.branding.outletName);
+      });
     }
     if (payload.state) {
       persistDaily({
@@ -697,6 +844,101 @@ export default function App() {
         date: activeOpDate,
       });
     }
+    setArchiveVersion((v) => v + 1);
+  };
+
+  const handleRestoreJsonBackup = ({
+    summary,
+    categories,
+    dateFilterMode,
+    customDates,
+    restoreMode,
+  }: {
+    summary: ParsedBackupSummary;
+    categories: BackupCategories;
+    dateFilterMode: BackupDateFilterMode;
+    customDates: string[];
+    restoreMode: BackupRestoreMode;
+  }) => {
+    const restoredLabels: string[] = [];
+    const customSet = new Set(customDates);
+
+    let nextOutletName = settings.branding.outletName;
+    const settingsWanted =
+      categories.gamePackages ||
+      categories.fnbMenu ||
+      categories.customChecklists ||
+      categories.brandingAndPrefs;
+
+    if (settingsWanted && summary.raw.settings) {
+      const nextSettings = applyBackupImportToSettings(
+        settings,
+        summary.raw.settings,
+        categories,
+      );
+      updateSettings(nextSettings);
+      nextOutletName = nextSettings.branding.outletName;
+      restoredLabels.push('Pengaturan & Master');
+    }
+
+    const dailyWanted =
+      categories.transactions ||
+      categories.cashLedger ||
+      categories.attendanceAndChecklist ||
+      categories.photos;
+
+    let restoredDayCount = 0;
+    if (dailyWanted) {
+      const shouldInclude = (d: string): boolean => {
+        if (dateFilterMode === 'today') return d === activeOpDate;
+        if (dateFilterMode === 'past') return d !== activeOpDate;
+        if (dateFilterMode === 'custom') return customSet.has(d);
+        return true;
+      };
+
+      const rawArchive = summary.raw.archiveDays || {};
+      const allIncomingDates = new Set<string>(Object.keys(rawArchive));
+      if (summary.raw.state) {
+        allIncomingDates.add(summary.raw.state.date || activeOpDate);
+      }
+
+      let restoredTodayDoc: DailyState | null = null;
+      allIncomingDates.forEach((dateKey) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !shouldInclude(dateKey)) return;
+        const incomingDoc =
+          rawArchive[dateKey] ||
+          (summary.raw.state && (summary.raw.state.date === dateKey || (!summary.raw.state.date && dateKey === activeOpDate))
+            ? summary.raw.state
+            : null);
+        if (!incomingDoc) return;
+        const base = dateKey === activeOpDate ? daily : loadDailyState(dateKey);
+        const merged = applyBackupImportToDaily(base, incomingDoc, categories, restoreMode);
+        merged.date = dateKey;
+        if (dateKey === activeOpDate) {
+          restoredTodayDoc = merged;
+        } else {
+          saveDailyState(merged);
+          idbSaveDailyReport(merged, nextOutletName);
+        }
+        restoredDayCount += 1;
+      });
+
+      if (restoredTodayDoc) {
+        persistDaily(restoredTodayDoc);
+      }
+      if (restoredDayCount > 0) {
+        restoredLabels.push(`${restoredDayCount} hari laporan`);
+      }
+    }
+
+    setQuotaErrorTriggered(false);
+    setArchiveVersion((v) => v + 1);
+    notify(
+      restoredLabels.length > 0 ? 'success' : 'info',
+      restoredLabels.length > 0
+        ? `Backup dipulihkan: ${restoredLabels.join(' + ')} (mode ${restoreMode === 'merge' ? 'gabung' : 'timpa'}).`
+        : 'Tidak ada data yang cocok dengan filter kategori/tanggal yang dipilih.',
+    );
   };
 
   const editingTx = useMemo(
@@ -1165,6 +1407,10 @@ export default function App() {
         onClose={() => setShowSettingsModal(false)}
         onSaveSettings={updateSettings}
         onPurgeOldData={handlePurgeOldData}
+        onClearAllPhotos={handleClearAllPhotos}
+        onClearOfflineCaches={handleClearOfflineCaches}
+        onClearAllLocalStorage={handleClearAllLocalStorage}
+        onRestoreJsonBackup={handleRestoreJsonBackup}
         onOpenSelectiveReset={() => setShowResetModal(true)}
         onNotify={notify}
       />
