@@ -26,7 +26,19 @@ import {
   runMacro,
   sortTransactions,
 } from './operations';
-import { parseHybridTxt, serializeDailyToHybridTxt } from './txtArchive';
+import {
+  parseHybridTxt,
+  parseHybridTxtAll,
+  serializeDailyToHybridTxt,
+  serializeMultiDaysToHybridTxt,
+} from './txtArchive';
+import {
+  applySelectiveResetToDaily,
+  applySelectiveResetToSettings,
+  countSelectedResetSections,
+  EMPTY_RESET_OPTIONS,
+} from './selectiveReset';
+import { createDefaultSettings } from '../constants';
 import { DailyState, GamePackage, Transaction } from '../types';
 
 const sampleTx = (overrides: Partial<Transaction> = {}): Transaction =>
@@ -253,4 +265,125 @@ test('hybrid .txt archive serializes cleanly without base64 photos and parses ba
   assert.equal(parsed.cashEntries?.length, 1);
   assert.equal(parsed.transactions.length, 1);
   assert.equal(parsed.transactions[0].subtotal, 110000);
+});
+
+test('multi-day hybrid .txt bundles multiple dates and parses all back cleanly', () => {
+  const d1 = makeState([sampleTx({ id: 't1', gameTotal: 80000 })], '2026-12-20');
+  const d2 = makeState([sampleTx({ id: 't2', gameTotal: 120000 })], '2026-12-21');
+  const d3 = makeState([sampleTx({ id: 't3', gameTotal: 150000 })], '2026-12-22');
+  const bundle = serializeMultiDaysToHybridTxt([d1, d2, d3], 'BIG MAHJONG', '2026-12-20 s/d 2026-12-22');
+  assert.match(bundle, /BUNDEL ARSIP MULTI-HARI/);
+
+  const parsedAll = parseHybridTxtAll(bundle);
+  assert.equal(parsedAll.length, 3);
+  assert.deepEqual(parsedAll.map((s) => s.date), ['2026-12-22', '2026-12-21', '2026-12-20']);
+  assert.equal(parsedAll[0].transactions[0].gameTotal, 150000);
+});
+
+test('selective reset clears only chosen sections while keeping untouched data intact', () => {
+  const state = makeState([sampleTx({ id: 'tx1' })], '2026-12-22');
+  state.petugas = 'Winda, Tati';
+  state.admin = 'Owner';
+  state.geo = '-6.2, 106.8';
+  state.attendance = [
+    { id: 'a1', name: 'Winda', role: 'Kasir', shift: 'Pagi', status: 'Hadir', checkIn: '10:00', checkOut: '' },
+  ];
+  state.checks = { Buka: { 'Item Pagi': true }, Tutup: { 'Item Tutup': true } };
+  state.cash = { modal: 350000, expense: 25000, actual: 425000, note: 'Catatan', openingBalanceNote: 'Sisa kemarin' };
+  state.cashEntries = [
+    { id: 'c1', time: '14:00', description: 'Es batu', category: 'Belanja Operasional', debit: 0, credit: 25000, staff: 'Winda' },
+  ];
+  state.photos = [{ id: 'ph1', data: 'data:image/png;base64,abc', time: '10:05', cat: 'Absen' }];
+
+  const opts = {
+    ...EMPTY_RESET_OPTIONS,
+    transactions: true,
+    cashMutations: true,
+  };
+  assert.equal(countSelectedResetSections(opts), 2);
+
+  const nextDaily = applySelectiveResetToDaily(state, opts);
+  assert.equal(nextDaily.transactions.length, 0);
+  assert.equal(nextDaily.cashEntries?.length, 0);
+  assert.equal(nextDaily.cash.actual, 0);
+  assert.equal(nextDaily.cash.physicalCounted, false);
+  assert.equal(nextDaily.cash.expense, 0);
+  // Untouched fields MUST stay intact
+  assert.equal(nextDaily.cash.modal, 350000);
+  assert.equal(nextDaily.cash.openingBalanceNote, 'Sisa kemarin');
+  assert.equal(nextDaily.petugas, 'Winda, Tati');
+  assert.equal(nextDaily.attendance.length, 1);
+  assert.equal(nextDaily.checks.Buka['Item Pagi'], true);
+  assert.equal(nextDaily.photos.length, 1);
+
+  const settings = {
+    ...createDefaultSettings(),
+    ownerPinHash: 'hashed_pin_123',
+  };
+  settings.branding.outletName = 'OUTLET CUSTOM';
+  const nextSettings = applySelectiveResetToSettings(settings, opts);
+  assert.equal(nextSettings.branding.outletName, 'OUTLET CUSTOM');
+  assert.equal(nextSettings.ownerPinHash, 'hashed_pin_123');
+});
+
+test('uncounted drawer (legacy actual=0 / physicalCounted=false) reports BELUM_DIHITUNG instead of fake minus KURANG', () => {
+  const qrisTx = sampleTx({
+    id: 'q1',
+    gameTotal: 275000,
+    fnbItems: [{ id: 'f1', name: 'Le Minerale', qty: 9, price: 5000, total: 45000 }],
+    payment: 'QRIS EDC BCA',
+  });
+  const uncountedState = makeState([qrisTx], '2026-12-22');
+  uncountedState.cash = { modal: 92000, expense: 0, actual: 0, note: '' };
+
+  const ledger = computeCashLedger(uncountedState.cash, uncountedState.transactions, [], 'winda tati');
+  assert.equal(ledger.expectedClosing, 92000);
+  assert.equal(ledger.physicalCounted, false);
+  assert.equal(ledger.diff, 0);
+  assert.equal(ledger.status, 'BELUM_DIHITUNG');
+
+  // WA summary should NOT claim -Rp92.000 (KURANG)
+  const wa = buildWaText(uncountedState);
+  assert.match(wa, /BELUM DIHITUNG/);
+  assert.doesNotMatch(wa, /KURANG/);
+
+  // Explicit count of Rp0 (drawer genuinely empty) MUST report KURANG -Rp92.000
+  const explicitZero = computeCashLedger(
+    { modal: 92000, expense: 0, actual: 0, physicalCounted: true, note: 'Laci kosong' },
+    [qrisTx],
+  );
+  assert.equal(explicitZero.physicalCounted, true);
+  assert.equal(explicitZero.diff, -92000);
+  assert.equal(explicitZero.status, 'KURANG');
+
+  // Explicit match of Rp92.000 MUST report KLOP
+  const matched = computeCashLedger(
+    { modal: 92000, expense: 0, actual: 92000, physicalCounted: true, note: '' },
+    [qrisTx],
+  );
+  assert.equal(matched.status, 'KLOP');
+  assert.equal(matched.diff, 0);
+
+  // macro audit_kas respects BELUM_DIHITUNG and does not flag warning minus
+  const auditOut = runMacro('audit_kas', uncountedState);
+  assert.equal(auditOut.log.status, 'info');
+  assert.match(auditOut.log.message, /belum dihitung/i);
+});
+
+test('computeRecapPeriod excludes uncounted days from totalCashVariance while preserving counted days', () => {
+  const uncountedDay = makeState([sampleTx({ id: 'q1', payment: 'QRIS EDC BCA' })], '2026-12-22');
+  uncountedDay.cash = { modal: 92000, expense: 0, actual: 0, note: '' };
+
+  const countedDay = makeState([sampleTx({ id: 'c1', gameTotal: 100000, fnbItems: [] })], '2026-12-23');
+  countedDay.cash = { modal: 92000, expense: 0, actual: 187000, physicalCounted: true, note: 'Kurang 5k' };
+
+  const recap = computeRecapPeriod([uncountedDay, countedDay], '2026-12-22', '2026-12-23');
+  assert.equal(recap.dayCount, 2);
+  assert.equal(recap.countedCashDays, 1);
+  // Only -5000 counted variance, NOT -97000!
+  assert.equal(recap.totalCashVariance, -5000);
+  assert.equal(recap.dailyRows[0].cashCounted, false);
+  assert.equal(recap.dailyRows[0].cashStatus, 'BELUM_DIHITUNG');
+  assert.equal(recap.dailyRows[1].cashCounted, true);
+  assert.equal(recap.dailyRows[1].cashDiff, -5000);
 });

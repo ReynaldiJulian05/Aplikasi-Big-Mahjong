@@ -267,22 +267,23 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
   return (
     <form
       onSubmit={handleSubmit}
-      className="bg-white border border-slate-200 rounded-xl p-5"
+      className="bg-white border border-slate-300 rounded-xl overflow-hidden"
       aria-label="Formulir Input Transaksi Pelanggan"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+      {/* Card Header */}
+      <div className="px-5 py-3.5 bg-slate-50/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
         <div>
+          <p className="text-[11px] font-semibold text-slate-500">
+            Langkah 1 dari 4 · Input Harian
+          </p>
           <h3 className="text-base font-bold text-slate-900">
             {editingTx ? `Edit Transaksi — ${editingTx.customer}` : 'Input Transaksi Pelanggan'}
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Dukung nomor meja, catatan, split bill / pembayaran sebagian, dan item F&amp;B dinamis.
-          </p>
         </div>
         <div className="text-left sm:text-right font-mono tabular-nums">
-          <span className="block text-[11px] text-slate-500">Perkiraan Subtotal</span>
+          <span className="block text-[11px] text-slate-500">Grand Total Live (A + B)</span>
           <span
-            className="text-lg font-bold"
+            className="text-lg font-extrabold"
             style={{ color: 'var(--brand-dark, #7F1D1D)' }}
           >
             {rp(liveGrand)}
@@ -290,8 +291,18 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         </div>
       </div>
 
-      {/* Customer, Table & Payment */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-4">
+      <div className="p-5 space-y-4">
+        {/* 1. Customer, Table & Payment */}
+        <div>
+          <div className="flex items-center gap-2 mb-2.5">
+            <span className="w-5 h-5 rounded bg-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center justify-center shrink-0">
+              1
+            </span>
+            <h4 className="text-xs font-bold text-slate-800">
+              Identitas Pelanggan, Nomor Meja &amp; Pembayaran
+            </h4>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
         <div className="md:col-span-2">
           <label htmlFor="txTable" className="block text-xs font-semibold text-slate-700 mb-1">
             Meja
@@ -358,11 +369,12 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
             className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-300"
           />
         </div>
+        </div>
       </div>
 
       {/* Split Bill / Partial Payment Builder */}
       {splitMode && (
-        <div className="mb-4 p-3.5 rounded-lg border border-amber-200 bg-amber-50/40 space-y-2.5">
+        <div className="p-3.5 rounded-lg border border-amber-300 bg-amber-50/50 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-bold text-amber-900">
               Rincian Split Bill / Pembayaran Sebagian
@@ -388,7 +400,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
                 onChange={(e) =>
                   updateSplitLeg(leg.id, { method: e.target.value as PaymentMethod })
                 }
-                className="col-span-6 sm:col-span-5 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                className="col-span-6 sm:col-span-5 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
               >
                 {PAYMENT_METHODS.map((m) => (
                   <option key={m} value={m}>
@@ -405,7 +417,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
                 onChange={(e) =>
                   updateSplitLeg(leg.id, { amount: Number(e.target.value) || 0 })
                 }
-                className="col-span-5 sm:col-span-6 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg font-mono tabular-nums text-right"
+                className="col-span-5 sm:col-span-6 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-mono tabular-nums text-right"
               />
               <button
                 type="button"
@@ -429,194 +441,250 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({
         </div>
       )}
 
-      {/* A. Game Section */}
-      <div className="pt-4 border-t border-slate-100">
-        <h4 className="text-xs font-bold text-slate-800 mb-2.5">A. Omzet Permainan</h4>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label htmlFor="txGamePreset" className="block text-[11px] font-medium text-slate-600 mb-1">
-              Paket Permainan
-            </label>
-            <select
-              id="txGamePreset"
-              value={preset}
-              onChange={(e) => handlePresetChange(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-300"
-            >
-              <option value="__none__">— Tidak Main (F&amp;B Saja) —</option>
-              {settings.gamePackages.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.defaultPrice > 0 ? rp(p.defaultPrice) : 'Custom'})
-                </option>
-              ))}
-              <option value="__custom__">Paket Custom (Ketik Sendiri)</option>
-            </select>
+      {/* A. Game Section — Distinct Slate Surface & Crisp Border */}
+      <div className="rounded-xl border border-slate-300 bg-slate-50/90 overflow-hidden">
+        <div className="px-4 py-2.5 bg-slate-100/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-6 rounded-md bg-slate-900 text-white text-xs font-extrabold inline-flex items-center justify-center shrink-0">
+              A
+            </span>
+            <div>
+              <h4 className="text-xs font-bold text-slate-900 leading-tight">
+                Bagian A — Omzet Permainan
+              </h4>
+              <p className="text-[11px] text-slate-600 leading-tight">
+                Pilih paket meja Regular / VIP atau custom durasi main
+              </p>
+            </div>
           </div>
-          <div>
-            <label htmlFor="txGameHours" className="block text-[11px] font-medium text-slate-600 mb-1">
-              Durasi (Jam)
-            </label>
-            <input
-              id="txGameHours"
-              type="number"
-              min={0}
-              step={0.5}
-              value={gameHours}
-              onChange={(e) => handleHoursChange(Number(e.target.value) || 0)}
-              className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg font-mono tabular-nums"
-            />
-          </div>
-          <div>
-            <label htmlFor="txGameTotal" className="block text-[11px] font-medium text-slate-600 mb-1">
-              Total Harga Permainan (Rp)
-            </label>
-            <input
-              id="txGameTotal"
-              type="number"
-              min={0}
-              step={1000}
-              value={gameTotal}
-              onChange={(e) => setGameTotal(Number(e.target.value) || 0)}
-              className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg font-mono tabular-nums"
-            />
-          </div>
+          <span className="text-xs font-mono font-bold text-slate-900 tabular-nums">
+            Subtotal A: {rp(gameTotal)}
+          </span>
         </div>
-        {preset === '__custom__' && (
-          <div className="mt-2.5">
-            <label htmlFor="txCustomGame" className="block text-[11px] font-medium text-slate-600 mb-1">
-              Nama Paket Custom
-            </label>
-            <input
-              id="txCustomGame"
-              value={customGameName}
-              onChange={(e) => setCustomGameName(e.target.value)}
-              placeholder="Contoh: Promo Malam / Turnamen Meja 2"
-              className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
-            />
+
+        <div className="p-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label htmlFor="txGamePreset" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Paket Permainan
+              </label>
+              <select
+                id="txGamePreset"
+                value={preset}
+                onChange={(e) => handlePresetChange(e.target.value)}
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-400"
+              >
+                <option value="__none__">— Tidak Main (F&amp;B Saja) —</option>
+                {settings.gamePackages.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.defaultPrice > 0 ? rp(p.defaultPrice) : 'Custom'})
+                  </option>
+                ))}
+                <option value="__custom__">Paket Custom (Ketik Sendiri)</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="txGameHours" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Durasi (Jam)
+              </label>
+              <input
+                id="txGameHours"
+                type="number"
+                min={0}
+                step={0.5}
+                value={gameHours}
+                onChange={(e) => handleHoursChange(Number(e.target.value) || 0)}
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-400"
+              />
+            </div>
+            <div>
+              <label htmlFor="txGameTotal" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Total Harga Permainan (Rp)
+              </label>
+              <input
+                id="txGameTotal"
+                type="number"
+                min={0}
+                step={1000}
+                value={gameTotal}
+                onChange={(e) => setGameTotal(Number(e.target.value) || 0)}
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-400"
+              />
+            </div>
           </div>
-        )}
+          {preset === '__custom__' && (
+            <div className="mt-2.5">
+              <label htmlFor="txCustomGame" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Nama Paket Custom
+              </label>
+              <input
+                id="txCustomGame"
+                value={customGameName}
+                onChange={(e) => setCustomGameName(e.target.value)}
+                placeholder="Contoh: Promo Malam / Turnamen Meja 2"
+                className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-400"
+              />
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* B. F&B Section */}
-      <div className="pt-4 mt-4 border-t border-slate-100">
-        <div className="flex items-center justify-between mb-2.5">
-          <h4 className="text-xs font-bold text-slate-800">
-            B. Penjualan Makanan &amp; Minuman (F&amp;B)
-          </h4>
+      {/* B. F&B Section — Distinct Warm Amber Surface & Crisp Border */}
+      <div className="rounded-xl border border-amber-300 bg-amber-50/45 overflow-hidden">
+        <div className="px-4 py-2.5 bg-amber-100/75 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="w-6 h-6 rounded-md bg-amber-700 text-white text-xs font-extrabold inline-flex items-center justify-center shrink-0">
+              B
+            </span>
+            <div>
+              <h4 className="text-xs font-bold text-amber-950 leading-tight">
+                Bagian B — Penjualan Makanan &amp; Minuman (F&amp;B)
+              </h4>
+              <p className="text-[11px] text-amber-900/75 leading-tight">
+                Tambahkan atau hapus item pesanan F&amp;B pelanggan ini
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-mono font-bold text-amber-950 tabular-nums">
+              Subtotal B: {rp(liveFnbTotal)}
+            </span>
+            <button
+              type="button"
+              onClick={addFnbLine}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Tambah Item F&amp;B
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4">
+          {fnbLines.length === 0 ? (
+            <p className="text-xs text-amber-900/70">
+              Belum ada pesanan F&amp;B. Klik &ldquo;Tambah Item F&amp;B&rdquo; di kanan atas kotak ini jika pelanggan memesan makanan atau minuman.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <div className="hidden sm:grid sm:grid-cols-12 gap-2 text-[11px] font-semibold text-amber-900/75 px-0.5">
+                <span className="sm:col-span-5">Menu F&amp;B</span>
+                <span className="sm:col-span-2 text-right">Qty</span>
+                <span className="sm:col-span-2 text-right">Harga Satuan</span>
+                <span className="sm:col-span-2 text-right">Subtotal</span>
+                <span className="sm:col-span-1" />
+              </div>
+              {fnbLines.map((row, idx) => (
+                <div
+                  key={row.id}
+                  className="animate-row-in grid grid-cols-1 sm:grid-cols-12 gap-2 items-start sm:items-center"
+                >
+                  <div className="sm:col-span-5">
+                    <select
+                      value={row.selectKey}
+                      aria-label={`Menu F&B baris ${idx + 1}`}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__custom__') {
+                          updateFnbLine(idx, { selectKey: val, name: '', price: 0 });
+                        } else {
+                          const found = settings.fnbMenu.find((m) => m.id === val);
+                          updateFnbLine(idx, {
+                            selectKey: val,
+                            name: found?.name || '',
+                            price: found?.price || 0,
+                          });
+                        }
+                      }}
+                      className="w-full px-2.5 py-2 text-xs bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400/40"
+                    >
+                      {settings.fnbMenu.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({rp(m.price)})
+                        </option>
+                      ))}
+                      <option value="__custom__">Item Lainnya (Ketik Sendiri)</option>
+                    </select>
+                    {row.selectKey === '__custom__' && (
+                      <input
+                        value={row.name}
+                        onChange={(e) => updateFnbLine(idx, { name: e.target.value })}
+                        placeholder="Nama menu custom..."
+                        className="mt-1.5 w-full px-2.5 py-1.5 text-xs bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400/40"
+                      />
+                    )}
+                  </div>
+                  <div className="sm:col-span-2">
+                    <input
+                      type="number"
+                      min={1}
+                      value={row.qty}
+                      aria-label={`Jumlah F&B baris ${idx + 1}`}
+                      onChange={(e) => updateFnbLine(idx, { qty: Number(e.target.value) || 1 })}
+                      className="w-full px-2.5 py-2 text-xs bg-white border border-amber-300 rounded-lg font-mono tabular-nums text-right"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <input
+                      type="number"
+                      min={0}
+                      step={500}
+                      value={row.price}
+                      aria-label={`Harga F&B baris ${idx + 1}`}
+                      onChange={(e) => updateFnbLine(idx, { price: Number(e.target.value) || 0 })}
+                      className="w-full px-2.5 py-2 text-xs bg-white border border-amber-300 rounded-lg font-mono tabular-nums text-right"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 text-left sm:text-right font-mono text-xs font-bold text-amber-950 tabular-nums">
+                    {rp(row.qty * row.price)}
+                  </div>
+                  <div className="sm:col-span-1 text-right">
+                    <button
+                      type="button"
+                      onClick={() => removeFnbLine(idx)}
+                      aria-label={`Hapus item F&B baris ${idx + 1}`}
+                      className="p-1.5 text-amber-800/60 hover:text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Live Formula Summary & Submit Actions */}
+      <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="text-xs text-slate-600 font-mono tabular-nums flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span>A: <strong className="text-slate-900">{rp(gameTotal)}</strong></span>
+          <span className="text-slate-400">+</span>
+          <span>B: <strong className="text-amber-900">{rp(liveFnbTotal)}</strong></span>
+          <span className="text-slate-400">=</span>
+          <span className="font-bold text-sm" style={{ color: 'var(--brand-dark, #7F1D1D)' }}>
+            {rp(liveGrand)}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={addFnbLine}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg cursor-pointer"
+            onClick={resetForm}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
-            Tambah Item F&amp;B
+            <RotateCcw className="w-3.5 h-3.5" />
+            Reset Form
+          </button>
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg text-white transition-opacity hover:opacity-90 cursor-pointer"
+            style={{ backgroundColor: 'var(--brand-primary, #991B1B)' }}
+          >
+            <Save className="w-4 h-4" />
+            {editingTx ? 'Perbarui Transaksi' : 'Simpan ke Lembar Kerja'}
           </button>
         </div>
-
-        {fnbLines.length === 0 ? (
-          <p className="text-xs text-slate-400">
-            Klik &ldquo;Tambah Item F&amp;B&rdquo; jika pelanggan memesan makanan atau minuman.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {fnbLines.map((row, idx) => (
-              <div
-                key={row.id}
-                className="animate-row-in grid grid-cols-1 sm:grid-cols-12 gap-2 items-start sm:items-center"
-              >
-                <div className="sm:col-span-5">
-                  <select
-                    value={row.selectKey}
-                    aria-label={`Menu F&B baris ${idx + 1}`}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === '__custom__') {
-                        updateFnbLine(idx, { selectKey: val, name: '', price: 0 });
-                      } else {
-                        const found = settings.fnbMenu.find((m) => m.id === val);
-                        updateFnbLine(idx, {
-                          selectKey: val,
-                          name: found?.name || '',
-                          price: found?.price || 0,
-                        });
-                      }
-                    }}
-                    className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg"
-                  >
-                    {settings.fnbMenu.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({rp(m.price)})
-                      </option>
-                    ))}
-                    <option value="__custom__">Item Lainnya (Ketik Sendiri)</option>
-                  </select>
-                  {row.selectKey === '__custom__' && (
-                    <input
-                      value={row.name}
-                      onChange={(e) => updateFnbLine(idx, { name: e.target.value })}
-                      placeholder="Nama menu custom..."
-                      className="mt-1.5 w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
-                    />
-                  )}
-                </div>
-                <div className="sm:col-span-2">
-                  <input
-                    type="number"
-                    min={1}
-                    value={row.qty}
-                    aria-label={`Jumlah F&B baris ${idx + 1}`}
-                    onChange={(e) => updateFnbLine(idx, { qty: Number(e.target.value) || 1 })}
-                    className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg font-mono tabular-nums text-right"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <input
-                    type="number"
-                    min={0}
-                    step={500}
-                    value={row.price}
-                    aria-label={`Harga F&B baris ${idx + 1}`}
-                    onChange={(e) => updateFnbLine(idx, { price: Number(e.target.value) || 0 })}
-                    className="w-full px-2.5 py-2 text-xs bg-white border border-slate-200 rounded-lg font-mono tabular-nums text-right"
-                  />
-                </div>
-                <div className="sm:col-span-2 text-left sm:text-right font-mono text-xs font-semibold text-slate-800 tabular-nums">
-                  {rp(row.qty * row.price)}
-                </div>
-                <div className="sm:col-span-1 text-right">
-                  <button
-                    type="button"
-                    onClick={() => removeFnbLine(idx)}
-                    aria-label={`Hapus item F&B baris ${idx + 1}`}
-                    className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
-
-      {/* Submit Actions */}
-      <div className="mt-5 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
-        <button
-          type="submit"
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg text-white transition-opacity hover:opacity-90 cursor-pointer"
-          style={{ backgroundColor: 'var(--brand-primary, #991B1B)' }}
-        >
-          <Save className="w-4 h-4" />
-          {editingTx ? 'Perbarui Transaksi' : 'Simpan ke Lembar Kerja'}
-        </button>
-        <button
-          type="button"
-          onClick={resetForm}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Reset Form
-        </button>
       </div>
     </form>
   );

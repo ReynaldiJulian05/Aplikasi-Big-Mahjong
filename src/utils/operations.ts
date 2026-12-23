@@ -5,6 +5,7 @@ import {
   CashLedgerStats,
   CashReconciliationStats,
   CashState,
+  CashStatus,
   DailyState,
   FnbStatItem,
   GamePackage,
@@ -326,6 +327,16 @@ export function computeSummary(transactions: Transaction[]): SummaryStats {
   };
 }
 
+export function isCashPhysicallyCounted(cash: CashState): boolean {
+  if (typeof cash.physicalCounted === 'boolean') return cash.physicalCounted;
+  // Legacy backward compatibility: positive values were explicitly entered; 0 defaults to uncounted.
+  return (Number(cash.actual) || 0) > 0;
+}
+
+export function formatCashStatusLabel(status: CashStatus): string {
+  return status === 'BELUM_DIHITUNG' ? 'BELUM DIHITUNG' : status;
+}
+
 export function computeCashLedger(
   cash: CashState,
   transactions: Transaction[],
@@ -336,6 +347,7 @@ export function computeCashLedger(
   const openingBalance = Math.max(0, Math.round(Number(cash.modal) || 0));
   const cashIn = summary.byPay['Cash'] || 0;
   const actualPhysical = Math.max(0, Math.round(Number(cash.actual) || 0));
+  const physicalCounted = isCashPhysicallyCounted(cash);
 
   const autoCashRow: CashLedgerEntry = {
     id: '__auto_cash__',
@@ -400,9 +412,14 @@ export function computeCashLedger(
   });
 
   const expectedClosing = openingBalance + totalDebit - totalCredit;
-  const diff = actualPhysical - expectedClosing;
-  const status: 'KLOP' | 'LEBIH' | 'KURANG' =
-    diff === 0 ? 'KLOP' : diff > 0 ? 'LEBIH' : 'KURANG';
+  const diff = physicalCounted ? actualPhysical - expectedClosing : 0;
+  const status: CashStatus = !physicalCounted
+    ? 'BELUM_DIHITUNG'
+    : diff === 0
+      ? 'KLOP'
+      : diff > 0
+        ? 'LEBIH'
+        : 'KURANG';
 
   return {
     openingBalance,
@@ -411,6 +428,7 @@ export function computeCashLedger(
     totalOwnerDeposit,
     expectedClosing,
     actualPhysical,
+    physicalCounted,
     diff,
     status,
     rows,
@@ -431,6 +449,7 @@ export function computeCashReconciliation(
       expense: ledger.totalCredit,
       expected: ledger.expectedClosing,
       actual: ledger.actualPhysical,
+      physicalCounted: ledger.physicalCounted,
       diff: ledger.diff,
       status: ledger.status,
     };
@@ -439,13 +458,19 @@ export function computeCashReconciliation(
   const modal = Math.max(0, Math.round(Number(cash.modal) || 0));
   const expense = Math.max(0, Math.round(Number(cash.expense) || 0));
   const actual = Math.max(0, Math.round(Number(cash.actual) || 0));
+  const physicalCounted = isCashPhysicallyCounted(cash);
   const cashIn = summary.byPay['Cash'] || 0;
   const expected = modal + cashIn - expense;
-  const diff = actual - expected;
-  const status: 'KLOP' | 'LEBIH' | 'KURANG' =
-    diff === 0 ? 'KLOP' : diff > 0 ? 'LEBIH' : 'KURANG';
+  const diff = physicalCounted ? actual - expected : 0;
+  const status: CashStatus = !physicalCounted
+    ? 'BELUM_DIHITUNG'
+    : diff === 0
+      ? 'KLOP'
+      : diff > 0
+        ? 'LEBIH'
+        : 'KURANG';
 
-  return { modal, cashIn, expense, expected, actual, diff, status };
+  return { modal, cashIn, expense, expected, actual, physicalCounted, diff, status };
 }
 
 export function computeFnbAnalytics(transactions: Transaction[]): FnbStatItem[] {
@@ -478,6 +503,7 @@ export function computeRecapPeriod(
   let totalGame = 0;
   let totalFnb = 0;
   let totalCashVariance = 0;
+  let countedCashDays = 0;
   let totalCashDebit = 0;
   let totalCashCredit = 0;
   let totalOwnerDeposit = 0;
@@ -493,7 +519,10 @@ export function computeRecapPeriod(
     totalHours += sum.totalHours;
     totalGame += sum.totalGame;
     totalFnb += sum.totalFnb;
-    totalCashVariance += ledger.diff;
+    if (ledger.physicalCounted) {
+      totalCashVariance += ledger.diff;
+      countedCashDays += 1;
+    }
     totalCashDebit += ledger.totalDebit;
     totalCashCredit += ledger.totalCredit;
     totalOwnerDeposit += ledger.totalOwnerDeposit;
@@ -522,6 +551,8 @@ export function computeRecapPeriod(
       expense: ledger.totalCredit,
       ownerDeposit: ledger.totalOwnerDeposit,
       cashDiff: ledger.diff,
+      cashCounted: ledger.physicalCounted,
+      cashStatus: ledger.status,
       openingCash: ledger.openingBalance,
       closingCash: ledger.expectedClosing,
       petugas: s.petugas || '-',
@@ -545,6 +576,7 @@ export function computeRecapPeriod(
     grandTotal,
     avgDailyRevenue,
     totalCashVariance,
+    countedCashDays,
     openingBalancePeriod,
     totalCashDebit,
     totalCashCredit,
@@ -768,6 +800,7 @@ export function createSampleDataset(): {
       modal: 200000,
       expense: 0,
       actual: 345000,
+      physicalCounted: true,
       note: 'Modal 200k + Cash Kak Marissa 95k + Cash split Kak Noval 50k',
     },
   };
@@ -837,6 +870,7 @@ export function generateSampleArchiveWeek(todayIso: string): DailyState[] {
         modal: 200000,
         expense: i % 3 === 0 ? 15000 : 0,
         actual: 200000 + cashIn - (i % 3 === 0 ? 15000 : 0) + diff,
+        physicalCounted: true,
         note: diff !== 0 ? 'Selisih kecil uang kembalian' : 'Kas klop',
       },
       photos: [],
@@ -893,12 +927,19 @@ export function runMacro(
       };
     }
     case 'audit_kas': {
-      const rekon = computeCashReconciliation(state.cash, state.transactions);
-      const status: MacroLogEntry['status'] = rekon.status === 'KLOP' ? 'success' : 'warning';
+      const ledger = computeCashLedger(state.cash, state.transactions, state.cashEntries || [], state.petugas);
+      const status: MacroLogEntry['status'] =
+        ledger.status === 'KLOP'
+          ? 'success'
+          : ledger.status === 'BELUM_DIHITUNG'
+            ? 'info'
+            : 'warning';
       const detail =
-        rekon.status === 'KLOP'
-          ? `Kas Laci KLOP (${rp(rekon.actual)} = Seharusnya ${rp(rekon.expected)}).`
-          : `Selisih kas terdeteksi: ${rp(rekon.diff)} (${rekon.status}). Seharusnya ${rp(rekon.expected)}, Fisik ${rp(rekon.actual)}.`;
+        ledger.status === 'BELUM_DIHITUNG'
+          ? `Uang fisik laci belum dihitung. Saldo akhir sistem: ${rp(ledger.expectedClosing)}. Silakan isi fisik laci di Langkah 3.`
+          : ledger.status === 'KLOP'
+            ? `Kas Laci KLOP (${rp(ledger.actualPhysical)} = Seharusnya ${rp(ledger.expectedClosing)}).`
+            : `Selisih kas terdeteksi: ${rp(ledger.diff)} (${ledger.status}). Seharusnya ${rp(ledger.expectedClosing)}, Fisik ${rp(ledger.actualPhysical)}.`;
       return {
         transactions: state.transactions,
         flaggedIds: [],
@@ -1136,8 +1177,13 @@ export function buildWaText(state: DailyState, outletName = 'BIG MAHJONG'): stri
     lines.push(`  - [${r.time}] ${r.description} (${r.category}): ${dir}`);
   });
   lines.push(`• Saldo Akhir     : ${rp(ledger.expectedClosing)}`);
-  lines.push(`• Uang Fisik Laci : ${rp(ledger.actualPhysical)}`);
-  lines.push(`• Selisih Kas     : ${rp(ledger.diff)} (${ledger.status})`);
+  if (ledger.physicalCounted) {
+    lines.push(`• Uang Fisik Laci : ${rp(ledger.actualPhysical)}`);
+    lines.push(`• Selisih Kas     : ${rp(ledger.diff)} (${formatCashStatusLabel(ledger.status)})`);
+  } else {
+    lines.push(`• Uang Fisik Laci : Belum dihitung`);
+    lines.push(`• Status Kas      : BELUM DIHITUNG (isi fisik laci sebelum tutup)`);
+  }
   if (state.cash.note) {
     lines.push(`Catatan Kas: ${state.cash.note}`);
   }

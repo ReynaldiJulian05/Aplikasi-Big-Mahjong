@@ -70,17 +70,28 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
     }
     const shiftVal =
       empShift === 'Custom' ? `Custom (${shiftStart} - ${shiftEnd})` : empShift;
+    const alreadyCheckedIn = attendance.some(
+      (a) => a.name.trim().toLowerCase() === trimmed.toLowerCase(),
+    );
+    const checkInTime = getShortTimeStr();
     onAddAttendance({
       id: makeId('att'),
       name: trimmed,
       role: empRole,
       shift: shiftVal,
       status: empStatus,
-      checkIn: getShortTimeStr(),
+      checkIn: checkInTime,
       checkOut: '-',
     });
     setEmpName('');
-    onNotify('success', `Absen masuk ${trimmed} tercatat pukul ${getShortTimeStr()}.`);
+    if (alreadyCheckedIn) {
+      onNotify(
+        'info',
+        `${trimmed} sudah tercatat sebelumnya hari ini. Shift kedua ditambahkan (${checkInTime}) — hapus jika tidak sengaja ganda.`,
+      );
+    } else {
+      onNotify('success', `Absen masuk ${trimmed} tercatat pukul ${checkInTime}.`);
+    }
   };
 
   return (
@@ -248,9 +259,20 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                   </td>
                 </tr>
               ) : (
-                attendance.map((a) => (
+                attendance.map((a) => {
+                  const dupCount = attendance.filter(
+                    (x) => x.name.trim().toLowerCase() === a.name.trim().toLowerCase(),
+                  ).length;
+                  return (
                   <tr key={a.id} className="hover:bg-slate-50 animate-row-in">
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">{a.name}</td>
+                    <td className="py-2.5 px-3 font-semibold text-slate-900">
+                      <span>{a.name}</span>
+                      {dupCount > 1 && (
+                        <span className="ml-1.5 text-[10px] font-medium text-amber-700" title="Tercatat lebih dari 1 kali hari ini">
+                          ({dupCount}x)
+                        </span>
+                      )}
+                    </td>
                     <td className="py-2.5 px-3 text-slate-600">{a.role}</td>
                     <td className="py-2.5 px-3 text-slate-600">{a.shift}</td>
                     <td className="py-2.5 px-3 font-mono tabular-nums text-slate-800">{a.checkIn}</td>
@@ -290,7 +312,8 @@ export const AttendanceTab: React.FC<AttendanceTabProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

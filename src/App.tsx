@@ -10,6 +10,7 @@ import {
   FileDown,
   FileSpreadsheet,
   Info,
+  RotateCcw,
   Settings2,
 } from 'lucide-react';
 import { createDefaultSettings, DEFAULT_TASKS } from './constants';
@@ -47,10 +48,11 @@ import {
   sortTransactions,
 } from './utils/operations';
 import {
+  dailyStorageKey,
+  deleteAllPastDailyStates,
   formatBytes,
   getLocalStorageStatus,
   getPreviousClosingCash,
-  dailyStorageKey,
   loadAllDailyStates,
   loadDailyState,
   loadPrintConfig,
@@ -61,10 +63,17 @@ import {
   saveSettings,
 } from './utils/storage';
 import {
+  idbDeleteAllPastReports,
   idbGetStorageStatus,
   idbPurgeOlderThan,
   idbSaveDailyReport,
 } from './utils/indexedDbStorage';
+import {
+  applySelectiveResetToDaily,
+  applySelectiveResetToSettings,
+  describeResetSummary,
+  SelectiveResetOptions,
+} from './utils/selectiveReset';
 import { saveHybridTxtFile, serializeDailyToHybridTxt } from './utils/txtArchive';
 import { useRealtimeClock } from './hooks/useRealtimeClock';
 import { LockedDateBanner } from './components/LockedDateBanner';
@@ -81,6 +90,7 @@ import { PhotosSopTab } from './components/PhotosSopTab';
 import { PrintExportModal } from './components/PrintExportModal';
 import { InteractiveGuideModal } from './components/InteractiveGuideModal';
 import { OutletSettingsModal } from './components/OutletSettingsModal';
+import { SelectiveResetModal } from './components/SelectiveResetModal';
 import { StorageBanner } from './components/StorageBanner';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -113,15 +123,24 @@ export default function App() {
   const [daily, setDaily] = useState<DailyState>(() => {
     const hasSaved = typeof localStorage !== 'undefined' && Boolean(localStorage.getItem(dailyStorageKey(activeOpDate)));
     const loaded = loadDailyState(activeOpDate);
-    if (!hasSaved) {
+    const isFreshForOpening =
+      !hasSaved ||
+      (!loaded.cash.openingBalanceSource &&
+        loaded.transactions.length === 0 &&
+        (loaded.cashEntries || []).length === 0 &&
+        loaded.cash.modal === 200000 &&
+        !loaded.cash.physicalCounted);
+    if (isFreshForOpening) {
       const prev = getPreviousClosingCash(activeOpDate);
       if (prev) {
+        const basisLabel = prev.basis === 'physical' ? 'fisik laci' : 'saldo akhir sistem';
         return {
           ...loaded,
           cash: {
             ...loaded.cash,
             modal: prev.closingBalance,
-            openingBalanceNote: `Otomatis dari saldo akhir ${prev.date}`,
+            openingBalanceSource: 'auto_prev',
+            openingBalanceNote: `Otomatis dari ${basisLabel} ${prev.date}`,
           },
         };
       }
@@ -148,6 +167,7 @@ export default function App() {
   const [showExportModal, setShowExportModal] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const prevOpDateRef = useRef<string>(activeOpDate);
@@ -166,13 +186,22 @@ export default function App() {
       prevOpDateRef.current = activeOpDate;
       const hasSaved = Boolean(localStorage.getItem(dailyStorageKey(activeOpDate)));
       const loaded = loadDailyState(activeOpDate);
-      if (!hasSaved) {
+      const isFreshForOpening =
+        !hasSaved ||
+        (!loaded.cash.openingBalanceSource &&
+          loaded.transactions.length === 0 &&
+          (loaded.cashEntries || []).length === 0 &&
+          loaded.cash.modal === 200000 &&
+          !loaded.cash.physicalCounted);
+      if (isFreshForOpening) {
         const prev = getPreviousClosingCash(activeOpDate);
         if (prev) {
+          const basisLabel = prev.basis === 'physical' ? 'fisik laci' : 'saldo akhir sistem';
           loaded.cash = {
             ...loaded.cash,
             modal: prev.closingBalance,
-            openingBalanceNote: `Otomatis dari saldo akhir ${prev.date}`,
+            openingBalanceSource: 'auto_prev',
+            openingBalanceNote: `Otomatis dari ${basisLabel} ${prev.date}`,
           };
         }
       }
@@ -591,6 +620,62 @@ export default function App() {
     return deleted;
   };
 
+  const handleSelectiveReset = (opts: SelectiveResetOptions) => {
+    const summaryLabels = describeResetSummary(opts);
+    if (!summaryLabels.length) return;
+
+    const settingsTouched =
+      opts.gamePackages ||
+      opts.fnbMenu ||
+      opts.customChecklists ||
+      opts.branding ||
+      opts.ownerPin;
+
+    const nextSettings = settingsTouched
+      ? applySelectiveResetToSettings(settings, opts)
+      : settings;
+
+    if (settingsTouched) {
+      updateSettings(nextSettings);
+    }
+
+    const dailyTouched =
+      opts.petugasAdmin ||
+      opts.attendanceGeo ||
+      opts.transactions ||
+      opts.cashMutations ||
+      opts.cashOpeningBalance ||
+      opts.checksBukaStatus ||
+      opts.checksTutupStatus ||
+      opts.customChecklists ||
+      opts.photos;
+
+    if (dailyTouched) {
+      const resetDaily = applySelectiveResetToDaily(daily, opts);
+      persistDaily(resetDaily);
+      if (opts.transactions) {
+        setPastTxs([]);
+        setFutureTxs([]);
+        setEditingTxId(null);
+        setFlaggedIds([]);
+      }
+    }
+
+    let deletedArchives = 0;
+    if (opts.pastArchives) {
+      deletedArchives = deleteAllPastDailyStates(activeOpDate);
+      idbDeleteAllPastReports(activeOpDate);
+      setQuotaErrorTriggered(false);
+    }
+
+    setArchiveVersion((v) => v + 1);
+    const extra = opts.pastArchives ? ` (${deletedArchives} arsip hari lalu dihapus)` : '';
+    notify(
+      'success',
+      `Reset terpilih selesai: ${summaryLabels.join(', ')}${extra}. Bagian lain tetap aman.`,
+    );
+  };
+
   // ---------- PHOTOS ----------
   const handleAddPhotos = (photos: PhotoRecord[]) => {
     persistDaily({ ...daily, photos: [...daily.photos, ...photos] });
@@ -711,6 +796,15 @@ export default function App() {
               </span>
             )}
             <PWAInstallButton />
+            <button
+              type="button"
+              onClick={() => setShowResetModal(true)}
+              aria-label="Mode Reset Terpilih"
+              title="Mode Reset Terpilih (Pilih bagian yang direset)"
+              className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:text-red-700 hover:border-red-200 hover:bg-red-50 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </button>
             <button
               type="button"
               onClick={() => setShowSettingsModal(true)}
@@ -858,7 +952,8 @@ export default function App() {
         )}
 
         {activeTab === 'closing' && (
-          <div className="space-y-5">
+          <div className="space-y-6">
+            {/* Langkah 1: Input Transaksi Harian (A Permainan · B F&B) */}
             <TransactionForm
               settings={settings}
               editingTx={editingTx}
@@ -867,47 +962,55 @@ export default function App() {
               onNotify={notify}
             />
 
-            <CatalogManagers
-              settings={settings}
-              fnbSoldMap={fnbSoldMap}
-              onUpdatePackages={handleUpdatePackages}
-              onResetPackages={handleResetPackages}
-              onUpdateFnbMenu={handleUpdateFnbMenu}
-              onResetFnbMenu={handleResetFnbMenu}
-              onNotify={notify}
-            />
+            {/* Langkah 2: Lembar Kerja & Aksi Cepat Macro */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+                <div>
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    Langkah 2 dari 4 · Rekap &amp; Aksi Cepat
+                  </p>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Lembar Kerja Transaksi &amp; Macro Otomatis
+                  </h2>
+                </div>
+                <span className="text-[11px] text-slate-500">
+                  Seret baris untuk ubah urutan atau klik dua kali sel untuk edit cepat
+                </span>
+              </div>
 
-            <ExcelWorksheet
-              transactions={daily.transactions}
-              fnbMenu={settings.fnbMenu}
-              flaggedIds={flaggedIds}
-              canUndo={pastTxs.length > 0}
-              canRedo={futureTxs.length > 0}
-              onUndo={handleUndo}
-              onRedo={handleRedo}
-              onReorder={handleReorder}
-              onMove={handleMove}
-              onDuplicate={handleDuplicate}
-              onDelete={handleDeleteTx}
-              onAddQuickRow={handleAddQuickRow}
-              onUpdateRow={handleUpdateRow}
-              onSort={handleSort}
-              onEditFull={(idx) => {
-                const tx = daily.transactions[idx];
-                if (tx) {
-                  setEditingTxId(tx.id);
-                  window.scrollTo({ top: 120, behavior: 'smooth' });
-                }
-              }}
-            />
+              <ExcelWorksheet
+                transactions={daily.transactions}
+                fnbMenu={settings.fnbMenu}
+                flaggedIds={flaggedIds}
+                canUndo={pastTxs.length > 0}
+                canRedo={futureTxs.length > 0}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                onReorder={handleReorder}
+                onMove={handleMove}
+                onDuplicate={handleDuplicate}
+                onDelete={handleDeleteTx}
+                onAddQuickRow={handleAddQuickRow}
+                onUpdateRow={handleUpdateRow}
+                onSort={handleSort}
+                onEditFull={(idx) => {
+                  const tx = daily.transactions[idx];
+                  if (tx) {
+                    setEditingTxId(tx.id);
+                    window.scrollTo({ top: 120, behavior: 'smooth' });
+                  }
+                }}
+              />
 
-            <MacroPanel
-              reportDate={daily.date}
-              logs={macroLogs}
-              onRunMacro={handleRunMacro}
-              onNotify={notify}
-            />
+              <MacroPanel
+                reportDate={daily.date}
+                logs={macroLogs}
+                onRunMacro={handleRunMacro}
+                onNotify={notify}
+              />
+            </div>
 
+            {/* Langkah 3: Buku Kas & Rekonsiliasi Fisik Laci */}
             <CashLedgerSection
               cash={daily.cash}
               transactions={daily.transactions}
@@ -918,12 +1021,35 @@ export default function App() {
               onUpdateLedger={(nextCash, nextEntries) =>
                 persistDaily({ ...daily, cash: nextCash, cashEntries: nextEntries })
               }
+              onPullPreviousBalance={() => {
+                const prev = getPreviousClosingCash(daily.date);
+                if (!prev) {
+                  notify('info', 'Belum ada laporan hari sebelumnya untuk ditarik.');
+                  return;
+                }
+                const basisLabel = prev.basis === 'physical' ? 'fisik laci' : 'saldo akhir sistem';
+                persistDaily({
+                  ...daily,
+                  cash: {
+                    ...daily.cash,
+                    modal: prev.closingBalance,
+                    openingBalanceSource: 'auto_prev',
+                    openingBalanceNote: `Ditarik dari ${basisLabel} ${prev.date}`,
+                  },
+                });
+                notify(
+                  'success',
+                  `Saldo awal diperbarui ke ${rp(prev.closingBalance)} (dari ${basisLabel} ${prev.date}).`,
+                );
+              }}
               onSaveTxtArchive={handleSaveTxtArchive}
               onNotify={notify}
             />
 
+            {/* Langkah 4: Checklist Tutup Toko */}
             <ChecklistCard
               mode="Tutup"
+              stepLabel="Langkah 4 dari 4 · Penyelesaian"
               title="Checklist Penutupan / Tutup Toko"
               items={settings.tasks.Tutup}
               checkedMap={daily.checks.Tutup}
@@ -932,6 +1058,19 @@ export default function App() {
               onDelete={(item) => handleDeleteCheck('Tutup', item)}
               onReset={() => handleResetChecks('Tutup')}
             />
+
+            {/* Pengaturan Master Katalog (terpisah dari alur harian & terlipat default) */}
+            <div className="pt-2 border-t border-slate-200">
+              <CatalogManagers
+                settings={settings}
+                fnbSoldMap={fnbSoldMap}
+                onUpdatePackages={handleUpdatePackages}
+                onResetPackages={handleResetPackages}
+                onUpdateFnbMenu={handleUpdateFnbMenu}
+                onResetFnbMenu={handleResetFnbMenu}
+                onNotify={notify}
+              />
+            </div>
           </div>
         )}
 
@@ -1026,7 +1165,17 @@ export default function App() {
         onClose={() => setShowSettingsModal(false)}
         onSaveSettings={updateSettings}
         onPurgeOldData={handlePurgeOldData}
+        onOpenSelectiveReset={() => setShowResetModal(true)}
         onNotify={notify}
+      />
+
+      <SelectiveResetModal
+        open={showResetModal}
+        daily={daily}
+        settings={settings}
+        pastArchiveCount={allArchiveStates.filter((s) => s.date !== activeOpDate).length}
+        onClose={() => setShowResetModal(false)}
+        onConfirmReset={handleSelectiveReset}
       />
 
       <InteractiveGuideModal

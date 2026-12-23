@@ -4,6 +4,7 @@ import { Plus, RotateCcw, Trash2 } from 'lucide-react';
 interface ChecklistCardProps {
   mode: 'Buka' | 'Tutup';
   title: string;
+  stepLabel?: string;
   items: string[];
   checkedMap: Record<string, boolean>;
   onToggle: (item: string, checked: boolean) => void;
@@ -15,6 +16,7 @@ interface ChecklistCardProps {
 export const ChecklistCard: React.FC<ChecklistCardProps> = ({
   mode,
   title,
+  stepLabel,
   items,
   checkedMap,
   onToggle,
@@ -37,11 +39,14 @@ export const ChecklistCard: React.FC<ChecklistCardProps> = ({
 
   return (
     <section
-      className="bg-white border border-slate-200 rounded-xl p-5"
+      className="bg-white border border-slate-300 rounded-xl overflow-hidden"
       aria-label={title}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div className="px-5 py-3.5 bg-slate-50/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
         <div>
+          {stepLabel && (
+            <p className="text-[11px] font-semibold text-slate-500">{stepLabel}</p>
+          )}
           <h3 className="text-base font-bold text-slate-900">{title}</h3>
           <p className="text-xs text-slate-500 mt-0.5 font-mono tabular-nums">
             {done} dari {total} selesai ({pct}%)
@@ -50,12 +55,14 @@ export const ChecklistCard: React.FC<ChecklistCardProps> = ({
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           Reset Default
         </button>
       </div>
+
+      <div className="p-5">
 
       {/* Progress Bar */}
       <div className="h-2 bg-slate-100 rounded-full overflow-hidden mb-4">
@@ -128,6 +135,7 @@ export const ChecklistCard: React.FC<ChecklistCardProps> = ({
           Tambah Checklist {mode}
         </button>
       </form>
+      </div>
     </section>
   );
 };

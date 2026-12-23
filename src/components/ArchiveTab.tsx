@@ -15,6 +15,7 @@ import {
 import {
   Calendar,
   Clock,
+  Download,
   FileSpreadsheet,
   FileText,
   History,
@@ -35,6 +36,7 @@ import {
   computeCashLedger,
   computeRecapPeriod,
   computeSummary,
+  formatCashStatusLabel,
   formatIndoDate,
   formatPaymentSummary,
   formatShortDate,
@@ -43,7 +45,11 @@ import {
   shiftDateISO,
 } from '../utils/operations';
 import { exportRecapExcel, generateRecapPdfBlob, triggerDownload } from '../utils/exporters';
-import { parseHybridTxt } from '../utils/txtArchive';
+import {
+  parseHybridTxtAll,
+  saveHybridTxtFile,
+  saveMultiHybridTxtFile,
+} from '../utils/txtArchive';
 import { OwnerPinModal } from './OwnerPinModal';
 
 interface ArchiveTabProps {
@@ -179,16 +185,17 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (!files.length) return;
-    const parsedStates: DailyState[] = [];
+    const byDate = new Map<string, DailyState>();
     for (const f of files) {
       try {
         const text = await f.text();
-        const st = parseHybridTxt(text);
-        if (st) parsedStates.push(st);
+        const extracted = parseHybridTxtAll(text);
+        extracted.forEach((st) => byDate.set(st.date, st));
       } catch {
         // ignore unreadable file
       }
     }
+    const parsedStates = Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
     if (!parsedStates.length) {
       onNotify('error', 'Tidak ditemukan file arsip .txt BIG MAHJONG yang valid.');
       return;
@@ -199,7 +206,44 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
       onSeedSampleArchive(parsedStates);
     }
     setSelectedDate(parsedStates[0].date);
-    onNotify('success', `${parsedStates.length} file arsip .txt berhasil digabungkan ke Rekap!`);
+    onNotify(
+      'success',
+      `${parsedStates.length} hari laporan dari ${files.length} file .txt berhasil digabungkan ke Rekap!`,
+    );
+  };
+
+  const handleDownloadDayTxt = async (report: DailyState) => {
+    try {
+      const res = await saveHybridTxtFile(report, settings.branding.outletName, false);
+      onNotify('success', `File arsip .txt diunduh: ${res.filename}`);
+    } catch (err) {
+      onNotify('error', `Gagal mengunduh .txt: ${(err as Error).message}`);
+    }
+  };
+
+  const handleDownloadPeriodTxt = async () => {
+    const inPeriod = allStates
+      .filter((s) => s.date >= range.start && s.date <= range.end)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (!inPeriod.length) {
+      onNotify('info', 'Belum ada arsip pada rentang tanggal ini untuk diunduh.');
+      return;
+    }
+    try {
+      const res = await saveMultiHybridTxtFile(
+        inPeriod,
+        inPeriod[0].date,
+        inPeriod[inPeriod.length - 1].date,
+        settings.branding.outletName,
+        false,
+      );
+      onNotify(
+        'success',
+        `Arsip .txt (${res.dayCount} hari) diunduh: ${res.filename} — siap di-import/gabungkan kembali.`,
+      );
+    } catch (err) {
+      onNotify('error', `Gagal mengunduh arsip .txt periode: ${(err as Error).message}`);
+    }
   };
 
   const handleExportRecapPdf = () => {
@@ -358,6 +402,15 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
           </button>
           <button
             type="button"
+            onClick={handleDownloadPeriodTxt}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 transition cursor-pointer"
+            title="Unduh semua laporan periode ini sebagai satu file .txt siap import ulang"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Download .txt Periode
+          </button>
+          <button
+            type="button"
             onClick={handleLoadSampleWeek}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 cursor-pointer"
           >
@@ -429,13 +482,21 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
           </p>
           <p
             className={`mt-1.5 text-lg font-extrabold font-mono tabular-nums ${
-              recap.totalCashVariance === 0 ? 'text-emerald-700' : 'text-red-700'
+              recap.countedCashDays === 0
+                ? 'text-slate-600'
+                : recap.totalCashVariance === 0
+                  ? 'text-emerald-700'
+                  : 'text-red-700'
             }`}
           >
-            {rp(recap.totalCashVariance)}
+            {recap.countedCashDays === 0 ? '—' : rp(recap.totalCashVariance)}
           </p>
           <p className="mt-0.5 text-[11px] text-slate-500">
-            {recap.totalCashVariance === 0 ? 'Seluruh kas laci klop' : 'Perlu cek rincian harian'}
+            {recap.countedCashDays === 0
+              ? 'Belum ada hari yang dihitung fisik'
+              : recap.totalCashVariance === 0
+                ? `Klop (${recap.countedCashDays}/${recap.dayCount} hari dihitung)`
+                : `Dari ${recap.countedCashDays}/${recap.dayCount} hari dihitung fisik`}
           </p>
         </div>
       </div>
@@ -612,19 +673,28 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
                 const sm = computeSummary(st.transactions);
                 const active = d === activeDate;
                 return (
-                  <button
+                  <div
                     key={d}
-                    type="button"
                     onClick={() => {
                       setSelectedDate(d);
                       setUnlockedDate(null);
                       setEditDraft(null);
                     }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedDate(d);
+                        setUnlockedDate(null);
+                        setEditDraft(null);
+                      }
+                    }}
                     className={`w-full text-left px-4 py-3 flex items-center justify-between gap-2 transition cursor-pointer ${
                       active ? 'bg-slate-900 text-white' : 'hover:bg-slate-50 text-slate-800'
                     }`}
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold font-mono">
                         {d}
                         {d === todayIso ? ' · Hari Ini' : ''}
@@ -633,10 +703,28 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
                         {sm.totalCust} tamu · {st.petugas || 'Petugas -'}
                       </p>
                     </div>
-                    <span className={`text-xs font-bold font-mono tabular-nums shrink-0 ${active ? 'text-amber-300' : 'text-slate-900'}`}>
-                      {rp(sm.grandTotal)}
-                    </span>
-                  </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className={`text-xs font-bold font-mono tabular-nums ${active ? 'text-amber-300' : 'text-slate-900'}`}>
+                        {rp(sm.grandTotal)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDownloadDayTxt(st);
+                        }}
+                        title={`Download arsip ${d}.txt`}
+                        aria-label={`Download arsip ${d}.txt`}
+                        className={`p-1.5 rounded-md border transition cursor-pointer ${
+                          active
+                            ? 'border-slate-700 text-slate-200 hover:bg-slate-800'
+                            : 'border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-white'
+                        }`}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
                 );
               })
             )}
@@ -667,7 +755,15 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadDayTxt(displayReport)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download .txt
+                  </button>
                   {!isUnlocked ? (
                     <button
                       type="button"
@@ -711,23 +807,44 @@ export const ArchiveTab: React.FC<ArchiveTabProps> = ({
                     {isUnlocked && editDraft ? (
                       <input
                         type="number"
-                        value={editDraft.cash.actual}
-                        onChange={(e) =>
+                        value={editDraft.cash.physicalCounted === false ? '' : editDraft.cash.actual}
+                        placeholder="Belum dihitung"
+                        onChange={(e) => {
+                          const raw = e.target.value;
                           setEditDraft({
                             ...editDraft,
-                            cash: { ...editDraft.cash, actual: Number(e.target.value) || 0 },
-                          })
-                        }
+                            cash:
+                              raw === ''
+                                ? { ...editDraft.cash, actual: 0, physicalCounted: false }
+                                : {
+                                    ...editDraft.cash,
+                                    actual: Math.max(0, Number(raw) || 0),
+                                    physicalCounted: true,
+                                  },
+                          });
+                        }}
                         className="mt-0.5 w-full px-1.5 py-0.5 border border-slate-300 rounded font-mono font-bold bg-white"
                       />
                     ) : (
-                      <p className="font-mono font-extrabold text-slate-900 tabular-nums mt-0.5">{rp(activeCash.actualPhysical)}</p>
+                      <p className="font-mono font-extrabold text-slate-900 tabular-nums mt-0.5">
+                        {activeCash.physicalCounted ? rp(activeCash.actualPhysical) : 'Belum dihitung'}
+                      </p>
                     )}
                   </div>
                   <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70">
                     <p className="text-[10px] font-semibold text-slate-500 uppercase">Selisih Kas</p>
-                    <p className={`font-mono font-extrabold tabular-nums mt-0.5 ${activeCash.diff === 0 ? 'text-emerald-700' : 'text-red-700'}`}>
-                      {rp(activeCash.diff)} ({activeCash.status})
+                    <p
+                      className={`font-mono font-extrabold tabular-nums mt-0.5 ${
+                        !activeCash.physicalCounted
+                          ? 'text-slate-600'
+                          : activeCash.diff === 0
+                            ? 'text-emerald-700'
+                            : 'text-red-700'
+                      }`}
+                    >
+                      {activeCash.physicalCounted
+                        ? `${rp(activeCash.diff)} (${formatCashStatusLabel(activeCash.status)})`
+                        : 'BELUM DIHITUNG'}
                     </p>
                   </div>
                   <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50/70">

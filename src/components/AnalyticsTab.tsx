@@ -127,13 +127,19 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
           <div className="text-[11px] font-medium text-slate-500">Status Kas Laci</div>
           <div
             className={`text-xl font-bold font-mono tabular-nums mt-1 ${
-              rekon.status === 'KLOP' ? 'text-emerald-700' : 'text-red-700'
+              rekon.status === 'BELUM_DIHITUNG'
+                ? 'text-slate-600'
+                : rekon.status === 'KLOP'
+                  ? 'text-emerald-700'
+                  : rekon.status === 'LEBIH'
+                    ? 'text-amber-700'
+                    : 'text-red-700'
             }`}
           >
-            {rekon.status}
+            {rekon.status === 'BELUM_DIHITUNG' ? 'BELUM DIHITUNG' : rekon.status}
           </div>
           <div className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
-            Selisih: {rp(rekon.diff)}
+            {rekon.physicalCounted ? `Selisih: ${rp(rekon.diff)}` : 'Menunggu hitung fisik'}
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">

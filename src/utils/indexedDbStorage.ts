@@ -173,3 +173,39 @@ export async function idbPurgeOlderThan(cutoffIso: string, protectDateIso: strin
     return 0;
   }
 }
+
+export async function idbDeleteAllPastReports(protectDateIso: string): Promise<number> {
+  if (!hasIndexedDb()) return 0;
+  try {
+    const db = await openDb();
+    let deleted = 0;
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE_REPORTS, STORE_PHOTOS], 'readwrite');
+      const rStore = tx.objectStore(STORE_REPORTS);
+      const pStore = tx.objectStore(STORE_PHOTOS);
+      const req = rStore.getAllKeys();
+      req.onsuccess = () => {
+        (req.result as string[]).forEach((d) => {
+          if (d !== protectDateIso) {
+            rStore.delete(d);
+            deleted += 1;
+          }
+        });
+      };
+      const pReq = pStore.getAll();
+      pReq.onsuccess = () => {
+        (pReq.result || []).forEach((p: { id: string; date: string }) => {
+          if (p.date !== protectDateIso) {
+            pStore.delete(p.id);
+          }
+        });
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return deleted;
+  } catch {
+    return 0;
+  }
+}

@@ -13,6 +13,7 @@ import {
   cleanAscii,
   computeCashLedger,
   computeSummary,
+  formatCashStatusLabel,
   formatIndoDate,
   formatPaymentSummary,
   generateVbaModuleCode,
@@ -348,12 +349,16 @@ export function generatePdfBlob(
   if (printConfig.showCashReconciliation) {
     drawSectionHeading('DATA LAPORAN UANG KAS (BUKU KAS) & REKONSILIASI');
 
+    const statusText = ledger.physicalCounted
+      ? `${rp(ledger.diff)} (${formatCashStatusLabel(ledger.status)})`
+      : 'BELUM DIHITUNG';
+
     autoTable(doc, {
       startY: y + 2,
       margin: { left: margin, right: margin, bottom: bottomSafe },
       theme: 'grid',
-      headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 7.6, halign: 'center' },
-      bodyStyles: { fontSize: 7.9, halign: 'center', fontStyle: 'bold' },
+      headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 7.5, halign: 'center' },
+      bodyStyles: { fontSize: 7.8, halign: 'center', fontStyle: 'bold' },
       head: [['Saldo Awal', 'Total Masuk', 'Total Keluar', 'Setoran Owner', 'Saldo Akhir Sistem', 'Fisik Laci', 'Selisih / Status']],
       body: [[
         rp(ledger.openingBalance),
@@ -361,11 +366,34 @@ export function generatePdfBlob(
         rp(ledger.totalCredit),
         rp(ledger.totalOwnerDeposit),
         rp(ledger.expectedClosing),
-        rp(ledger.actualPhysical),
-        `${rp(ledger.diff)} (${ledger.status})`,
+        ledger.physicalCounted ? rp(ledger.actualPhysical) : 'Belum dihitung',
+        statusText,
       ]],
     });
     y = getLastY() + 3;
+
+    const pdfLedgerBody: Array<Array<string | number>> = [
+      [
+        0,
+        'AWAL',
+        cleanAscii(state.cash.openingBalanceNote || 'Saldo Awal Kas Harian'),
+        'Saldo Awal',
+        '-',
+        '-',
+        rp(ledger.openingBalance),
+        cleanAscii(state.petugas || '-'),
+      ],
+      ...ledger.rows.map((row, idx) => [
+        idx + 1,
+        cleanAscii(row.time),
+        cleanAscii(row.description),
+        cleanAscii(row.category),
+        row.debit > 0 ? rp(row.debit) : '-',
+        row.credit > 0 ? rp(row.credit) : '-',
+        rp(row.runningBalance),
+        cleanAscii(row.staff || '-'),
+      ]),
+    ];
 
     autoTable(doc, {
       startY: y,
@@ -380,17 +408,14 @@ export function generatePdfBlob(
         5: { halign: 'right' },
         6: { halign: 'right', fontStyle: 'bold' },
       },
+      didParseCell: (hook) => {
+        if (hook.section === 'body' && hook.row.index === 0) {
+          hook.cell.styles.fillColor = [241, 245, 249];
+          hook.cell.styles.fontStyle = 'bold';
+        }
+      },
       head: [['No', 'Jam', 'Uraian / Keterangan', 'Kategori', 'Masuk (Debit)', 'Keluar (Kredit)', 'Saldo Berjalan', 'Petugas']],
-      body: ledger.rows.map((row, idx) => [
-        idx + 1,
-        cleanAscii(row.time),
-        cleanAscii(row.description),
-        cleanAscii(row.category),
-        row.debit > 0 ? rp(row.debit) : '-',
-        row.credit > 0 ? rp(row.credit) : '-',
-        rp(row.runningBalance),
-        cleanAscii(row.staff || '-'),
-      ]),
+      body: pdfLedgerBody,
     });
     y = getLastY() + 3;
 
@@ -422,9 +447,28 @@ export function generatePdfBlob(
     });
     y = getLastY() + 3;
 
-    const chkRows: string[][] = [];
+    // Separate Buka & Tutup visually with distinct sub-headers inside the checklist table
+    type ChkRow = Array<string | { content: string; colSpan: number; styles: Record<string, unknown> }>;
+    const chkRows: ChkRow[] = [];
     (['Buka', 'Tutup'] as const).forEach((mode) => {
-      (settings.tasks[mode] || []).forEach((t) => {
+      const items = settings.tasks[mode] || [];
+      if (!items.length) return;
+      const doneCount = items.filter((t) => state.checks[mode]?.[t]).length;
+      chkRows.push([
+        {
+          content: mode === 'Buka'
+            ? `SESI A — CHECKLIST BUKA TOKO (${doneCount}/${items.length} selesai)`
+            : `SESI B — CHECKLIST TUTUP TOKO (${doneCount}/${items.length} selesai)`,
+          colSpan: 3,
+          styles: {
+            fillColor: mode === 'Buka' ? [226, 232, 240] : [254, 243, 199],
+            textColor: mode === 'Buka' ? [15, 23, 42] : [120, 53, 15],
+            fontStyle: 'bold',
+            fontSize: 7.4,
+          },
+        },
+      ]);
+      items.forEach((t) => {
         chkRows.push([mode, cleanAscii(t), state.checks[mode]?.[t] ? 'SELESAI' : 'BELUM']);
       });
     });
@@ -432,11 +476,15 @@ export function generatePdfBlob(
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin, bottom: bottomSafe },
-      theme: 'striped',
+      theme: 'grid',
       headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 7.8 },
-      bodyStyles: { fontSize: 7.4 },
+      bodyStyles: { fontSize: 7.3 },
+      columnStyles: {
+        0: { cellWidth: 16, halign: 'center' },
+        2: { cellWidth: 24, halign: 'center', fontStyle: 'bold' },
+      },
       head: [['Sesi', 'Item Checklist Operasional', 'Status']],
-      body: chkRows.length ? chkRows : [['-', 'Tidak ada checklist', '-']],
+      body: (chkRows.length ? chkRows : [['-', 'Tidak ada checklist', '-']]) as never,
     });
     y = getLastY() + 6.5;
   }
@@ -499,11 +547,12 @@ export function generatePdfBlob(
   }
 
   if (printConfig.showSignatures) {
-    if (y > pageH - 40) {
+    if (y > pageH - 36) {
       doc.addPage();
       y = margin;
     }
-    const sigY = Math.max(y + 6, pageH - bottomSafe - 24);
+    // Keep signatures snugly right beneath the final content block (no awkward full-page gap)
+    const sigY = Math.min(pageH - bottomSafe - 22, y + 10);
     const colW = usableW / 3;
     doc.setTextColor(51, 65, 85);
     doc.setFont('helvetica', 'normal');
@@ -839,7 +888,9 @@ export function generateRecapPdfBlob(
       rp(recap.totalFnb),
       rp(recap.grandTotal),
       rp(recap.avgDailyRevenue),
-      rp(recap.totalCashVariance),
+      recap.countedCashDays > 0
+        ? `${rp(recap.totalCashVariance)} (${recap.countedCashDays}/${recap.dayCount} hr)`
+        : 'Belum dihitung',
     ]],
   });
 
@@ -924,7 +975,7 @@ export function generateRecapPdfBlob(
           rp(d.cashIn),
           rp(d.expense),
           rp(d.ownerDeposit),
-          rp(d.cashDiff),
+          d.cashCounted ? rp(d.cashDiff) : 'Belum dihitung',
           cleanAscii(d.petugas || '-'),
         ])
       : [['-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-']],
@@ -1108,10 +1159,16 @@ export async function exportStyledExcel(
       { formula: `B${modalRow}+B${modalRow + 1}-B${modalRow + 2}`, result: ledger.expectedClosing },
       '"Rp"#,##0',
     ],
-    ['Uang Fisik Dihitung di Laci', ledger.actualPhysical, '"Rp"#,##0'],
+    [
+      'Uang Fisik Dihitung di Laci',
+      ledger.physicalCounted ? ledger.actualPhysical : '',
+      ledger.physicalCounted ? '"Rp"#,##0' : '@',
+    ],
     [
       'Selisih Kas (Fisik - Seharusnya)',
-      { formula: `B${modalRow + 5}-B${modalRow + 4}`, result: ledger.diff },
+      ledger.physicalCounted
+        ? { formula: `B${modalRow + 5}-B${modalRow + 4}`, result: ledger.diff }
+        : { formula: `IF(ISNUMBER(B${modalRow + 5}),B${modalRow + 5}-B${modalRow + 4},"")`, result: '' },
       '"Rp"#,##0',
     ],
   ];
@@ -1120,14 +1177,26 @@ export async function exportStyledExcel(
     r.getCell(1).value = k;
     r.getCell(2).value = v;
     r.getCell(2).numFmt = fmt;
+    if (idx === 5 && !ledger.physicalCounted) {
+      r.getCell(3).value = 'Belum dihitung';
+      r.getCell(3).font = { italic: true, color: { argb: 'FF64748B' } };
+    }
     if (idx === 6) {
+      const statusArgb =
+        !ledger.physicalCounted
+          ? 'FF475569'
+          : ledger.diff === 0
+            ? 'FF15803D'
+            : ledger.diff > 0
+              ? 'FFB45309'
+              : 'FFB91C1C';
       r.getCell(1).font = { bold: true };
-      r.getCell(2).font = { bold: true, color: { argb: ledger.diff === 0 ? 'FF15803D' : 'FFB91C1C' } };
+      r.getCell(2).font = { bold: true, color: { argb: statusArgb } };
       r.getCell(3).value = {
-        formula: `IF(B${modalRow + 6}=0,"KLOP",IF(B${modalRow + 6}>0,"LEBIH","KURANG"))`,
-        result: ledger.status,
+        formula: `IF(NOT(ISNUMBER(B${modalRow + 5})),"BELUM DIHITUNG",IF(B${modalRow + 6}=0,"KLOP",IF(B${modalRow + 6}>0,"LEBIH","KURANG")))`,
+        result: formatCashStatusLabel(ledger.status),
       };
-      r.getCell(3).font = { bold: true, color: { argb: ledger.diff === 0 ? 'FF15803D' : 'FFB91C1C' } };
+      r.getCell(3).font = { bold: true, color: { argb: statusArgb } };
     }
     r.eachCell((c) => (c.border = borderThin));
   });
@@ -1532,11 +1601,12 @@ export async function exportRecapExcel(
       d.cashIn,
       d.expense,
       d.ownerDeposit,
-      d.cashDiff,
+      d.cashCounted ? d.cashDiff : 'Belum dihitung',
       d.petugas || '-',
     ]);
     r.getCell(3).numFmt = '0.0';
-    [4, 5, 6, 7, 8, 9, 10].forEach((ci) => (r.getCell(ci).numFmt = '"Rp"#,##0'));
+    [4, 5, 6, 7, 8, 9].forEach((ci) => (r.getCell(ci).numFmt = '"Rp"#,##0'));
+    if (d.cashCounted) r.getCell(10).numFmt = '"Rp"#,##0';
     r.getCell(6).font = { bold: true };
     r.eachCell((c) => (c.border = borderThin));
   });

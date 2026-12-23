@@ -1,7 +1,7 @@
 import React from 'react';
-import { CheckCircle2, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Clock } from 'lucide-react';
 import { CashState, Transaction } from '../types';
-import { computeCashReconciliation, rp } from '../utils/operations';
+import { computeCashReconciliation, formatCashStatusLabel, rp } from '../utils/operations';
 
 interface CashReconciliationProps {
   cash: CashState;
@@ -15,7 +15,9 @@ export const CashReconciliation: React.FC<CashReconciliationProps> = ({
   onChange,
 }) => {
   const rekon = computeCashReconciliation(cash, transactions);
+  const isUncounted = rekon.status === 'BELUM_DIHITUNG';
   const isBalanced = rekon.status === 'KLOP';
+  const statusLabel = formatCashStatusLabel(rekon.status);
 
   return (
     <section
@@ -31,15 +33,17 @@ export const CashReconciliation: React.FC<CashReconciliationProps> = ({
         </div>
         <div
           className={`inline-flex items-center gap-1.5 text-xs font-bold ${
-            isBalanced ? 'text-emerald-700' : 'text-red-700'
+            isUncounted ? 'text-slate-600' : isBalanced ? 'text-emerald-700' : 'text-red-700'
           }`}
         >
-          {isBalanced ? (
+          {isUncounted ? (
+            <Clock className="w-4 h-4" />
+          ) : isBalanced ? (
             <CheckCircle2 className="w-4 h-4" />
           ) : (
             <AlertTriangle className="w-4 h-4" />
           )}
-          <span>Status Kas: {rekon.status}</span>
+          <span>Status Kas: {statusLabel}</span>
         </div>
       </div>
 
@@ -81,8 +85,16 @@ export const CashReconciliation: React.FC<CashReconciliationProps> = ({
             type="number"
             min={0}
             step={1000}
-            value={cash.actual}
-            onChange={(e) => onChange({ ...cash, actual: Number(e.target.value) || 0 })}
+            placeholder="Belum dihitung"
+            value={rekon.physicalCounted ? cash.actual : ''}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw === '') {
+                onChange({ ...cash, actual: 0, physicalCounted: false });
+              } else {
+                onChange({ ...cash, actual: Math.max(0, Number(raw) || 0), physicalCounted: true });
+              }
+            }}
             className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-red-800/20"
           />
         </div>
@@ -120,10 +132,12 @@ export const CashReconciliation: React.FC<CashReconciliationProps> = ({
           </span>
           <div
             className={`text-lg font-bold font-mono tabular-nums mt-0.5 ${
-              isBalanced ? 'text-emerald-700' : 'text-red-700'
+              isUncounted ? 'text-slate-600' : isBalanced ? 'text-emerald-700' : 'text-red-700'
             }`}
           >
-            {rekon.diff > 0 ? `+${rp(rekon.diff)}` : rp(rekon.diff)} · {rekon.status}
+            {isUncounted
+              ? 'Belum dihitung'
+              : `${rekon.diff > 0 ? `+${rp(rekon.diff)}` : rp(rekon.diff)} · ${statusLabel}`}
           </div>
         </div>
       </div>

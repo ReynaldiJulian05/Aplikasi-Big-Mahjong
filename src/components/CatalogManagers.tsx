@@ -24,7 +24,7 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
   onResetFnbMenu,
   onNotify,
 }) => {
-  const [openSection, setOpenSection] = useState<'none' | 'pkg' | 'fnb'>('fnb');
+  const [openSection, setOpenSection] = useState<'none' | 'pkg' | 'fnb'>('none');
 
   // New Game Package form state
   const [pkgName, setPkgName] = useState('');
@@ -113,21 +113,35 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
 
   return (
     <section
-      className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200"
-      aria-label="Kelola Katalog Permainan dan F&B"
+      className="bg-white border border-slate-300 rounded-xl overflow-hidden divide-y divide-slate-200"
+      aria-label="Pengaturan Katalog Paket dan Menu F&B"
     >
-      {/* A. Game Packages Manager */}
+      <div className="px-5 py-3 bg-slate-50/90 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[11px] font-semibold text-slate-500">
+            Pengaturan Master (Opsional)
+          </p>
+          <h3 className="text-sm font-bold text-slate-900">
+            Katalog Paket Permainan &amp; Menu F&amp;B
+          </h3>
+        </div>
+        <span className="text-[11px] text-slate-500">
+          Klik baris di bawah untuk mengubah daftar harga &amp; stok
+        </span>
+      </div>
+
+      {/* Game Packages Manager */}
       <div>
         <button
           type="button"
           onClick={() => setOpenSection(openSection === 'pkg' ? 'none' : 'pkg')}
           className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors cursor-pointer"
         >
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-bold text-slate-900">
-              A. Kelola Daftar Paket Permainan
+              Katalog Paket Permainan
             </span>
-            <span className="ml-2 text-xs text-slate-500 font-mono tabular-nums">
+            <span className="text-xs text-slate-500 font-mono tabular-nums">
               {settings.gamePackages.length} paket
             </span>
           </div>
@@ -241,16 +255,16 @@ export const CatalogManagers: React.FC<CatalogManagersProps> = ({
         )}
       </div>
 
-      {/* B. F&B Menu Manager (Explicitly Requested!) */}
+      {/* F&B Menu Manager */}
       <div>
         <button
           type="button"
           onClick={() => setOpenSection(openSection === 'fnb' ? 'none' : 'fnb')}
-          className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors cursor-pointer"
+          className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-amber-50/40 transition-colors cursor-pointer"
         >
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-bold text-slate-900">
-              B. Master Menu &amp; Stok F&amp;B
+              Katalog Menu &amp; Stok F&amp;B
             </span>
             <span className="text-xs text-slate-500 font-mono tabular-nums">
               {settings.fnbMenu.length} menu

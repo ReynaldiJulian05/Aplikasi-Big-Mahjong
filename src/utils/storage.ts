@@ -78,7 +78,7 @@ export function createEmptyDailyState(dateIso: string): DailyState {
     attendance: [],
     checks: { Buka: {}, Tutup: {} },
     transactions: [],
-    cash: { modal: 200000, expense: 0, actual: 0, note: '' },
+    cash: { modal: 200000, expense: 0, actual: 0, physicalCounted: false, note: '' },
     cashEntries: [],
     photos: [],
     auditLog: [],
@@ -108,6 +108,13 @@ export function loadDailyState(dateIso: string): DailyState {
         modal: Number(parsed.cash?.modal) || 0,
         expense: Number(parsed.cash?.expense) || 0,
         actual: Number(parsed.cash?.actual) || 0,
+        ...(typeof parsed.cash?.physicalCounted === 'boolean'
+          ? { physicalCounted: parsed.cash.physicalCounted }
+          : {}),
+        ...(parsed.cash?.openingBalanceSource === 'auto_prev' ||
+        parsed.cash?.openingBalanceSource === 'manual'
+          ? { openingBalanceSource: parsed.cash.openingBalanceSource }
+          : {}),
         note: String(parsed.cash?.note || ''),
         ...(parsed.cash?.openingBalanceNote
           ? { openingBalanceNote: String(parsed.cash.openingBalanceNote) }
@@ -163,7 +170,7 @@ export function loadAllDailyStates(): DailyState[] {
 
 export function getPreviousClosingCash(
   dateIso: string,
-): { date: string; closingBalance: number } | null {
+): { date: string; closingBalance: number; basis: 'physical' | 'system' } | null {
   const prevDates = listSavedDailyDates().filter((d) => d < dateIso);
   if (!prevDates.length) return null;
   const prevDate = prevDates[0]; // sorted descending
@@ -174,9 +181,17 @@ export function getPreviousClosingCash(
     prevState.cashEntries || [],
     prevState.petugas,
   );
+  if (ledger.physicalCounted) {
+    return {
+      date: prevDate,
+      closingBalance: ledger.actualPhysical,
+      basis: 'physical',
+    };
+  }
   return {
     date: prevDate,
     closingBalance: ledger.expectedClosing,
+    basis: 'system',
   };
 }
 
@@ -214,6 +229,22 @@ export function purgeOlderThanDate(cutoffIso: string, protectDateIso: string): n
   const dates = listSavedDailyDates();
   for (const d of dates) {
     if (d < cutoffIso && d !== protectDateIso) {
+      try {
+        localStorage.removeItem(dailyStorageKey(d));
+        deleted += 1;
+      } catch {
+        // ignore
+      }
+    }
+  }
+  return deleted;
+}
+
+export function deleteAllPastDailyStates(protectDateIso: string): number {
+  let deleted = 0;
+  const dates = listSavedDailyDates();
+  for (const d of dates) {
+    if (d !== protectDateIso) {
       try {
         localStorage.removeItem(dailyStorageKey(d));
         deleted += 1;

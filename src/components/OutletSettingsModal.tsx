@@ -30,6 +30,7 @@ interface OutletSettingsModalProps {
   onClose: () => void;
   onSaveSettings: (next: AppSettings) => void;
   onPurgeOldData: (cutoffIso: string) => number;
+  onOpenSelectiveReset?: () => void;
   onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
 }
 
@@ -42,6 +43,7 @@ export const OutletSettingsModal: React.FC<OutletSettingsModalProps> = ({
   onClose,
   onSaveSettings,
   onPurgeOldData,
+  onOpenSelectiveReset,
   onNotify,
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -393,6 +395,28 @@ export const OutletSettingsModal: React.FC<OutletSettingsModalProps> = ({
                 Ekspor &amp; Hapus Data Lama
               </button>
             </div>
+
+            {onOpenSelectiveReset && (
+              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-slate-800">Mode Reset Terpilih</p>
+                  <p className="text-[11px] text-slate-500">
+                    Pilih bagian tertentu yang ingin direset dan mana yang tetap dipertahankan.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSelectiveReset();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-900 bg-white text-slate-900 hover:bg-slate-900 hover:text-white font-semibold transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Pilih Bagian Reset...
+                </button>
+              </div>
+            )}
           </section>
         </div>
 

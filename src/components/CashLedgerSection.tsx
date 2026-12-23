@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
+  Clock,
   FileDown,
   LayoutList,
   Lock,
   Pencil,
   Plus,
+  RefreshCw,
   Table2,
   Trash2,
   Wallet,
@@ -19,6 +22,7 @@ import {
 } from '../types';
 import {
   computeCashLedger,
+  formatCashStatusLabel,
   getShortTimeStr,
   makeId,
   rp,
@@ -40,6 +44,7 @@ interface CashLedgerSectionProps {
   onChangeCash: (next: CashState) => void;
   onChangeEntries: (next: CashLedgerEntry[]) => void;
   onUpdateLedger?: (nextCash: CashState, nextEntries: CashLedgerEntry[]) => void;
+  onPullPreviousBalance?: () => void;
   onSaveTxtArchive?: () => void;
   readOnly?: boolean;
   onNotify?: (type: 'success' | 'error' | 'info', text: string) => void;
@@ -53,6 +58,7 @@ export const CashLedgerSection: React.FC<CashLedgerSectionProps> = ({
   onChangeCash,
   onChangeEntries,
   onUpdateLedger,
+  onPullPreviousBalance,
   onSaveTxtArchive,
   readOnly = false,
   onNotify,
@@ -153,11 +159,15 @@ export const CashLedgerSection: React.FC<CashLedgerSectionProps> = ({
   };
 
   const statusColor =
-    ledger.status === 'KLOP'
-      ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-      : ledger.status === 'LEBIH'
-        ? 'text-amber-700 bg-amber-50 border-amber-200'
-        : 'text-red-700 bg-red-50 border-red-200';
+    ledger.status === 'BELUM_DIHITUNG'
+      ? 'text-slate-700 bg-slate-100 border-slate-300'
+      : ledger.status === 'KLOP'
+        ? 'text-emerald-800 bg-emerald-50 border-emerald-300'
+        : ledger.status === 'LEBIH'
+          ? 'text-amber-800 bg-amber-50 border-amber-300'
+          : 'text-red-800 bg-red-50 border-red-300';
+
+  const statusLabel = formatCashStatusLabel(ledger.status);
 
   const showTableDesktop = viewMode === 'auto' ? 'hidden md:block' : viewMode === 'table' ? 'block' : 'hidden';
   const showCardsMobile = viewMode === 'auto' ? 'md:hidden space-y-2.5' : viewMode === 'cards' ? 'space-y-2.5' : 'hidden';
@@ -165,21 +175,21 @@ export const CashLedgerSection: React.FC<CashLedgerSectionProps> = ({
   return (
     <section
       id="cash-ledger-section"
-      className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden"
+      className="bg-white rounded-xl border border-slate-300 overflow-hidden"
     >
       {/* Header */}
-      <div className="px-4 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+      <div className="px-4 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/90">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center">
+          <div className="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
             <Wallet className="w-4 h-4" />
           </div>
           <div>
+            <p className="text-[11px] font-semibold text-slate-500">
+              Langkah 3 dari 4 · Rekonsiliasi Kas
+            </p>
             <h2 className="text-sm font-bold text-slate-900 tracking-tight">
               Data Laporan Uang Kas (Buku Kas Harian)
             </h2>
-            <p className="text-[11px] text-slate-500">
-              Pemasukan tunai transaksi pelanggan tersinkronisasi otomatis ke baris debit pertama.
-            </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -222,9 +232,9 @@ export const CashLedgerSection: React.FC<CashLedgerSectionProps> = ({
 
       <div className="p-4 space-y-4">
         {/* Saldo Awal Kas */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="md:col-span-1">
-            <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+          <div className="md:col-span-3">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
               Saldo Awal Kas (Rp)
             </label>
             <input
@@ -233,12 +243,18 @@ export const CashLedgerSection: React.FC<CashLedgerSectionProps> = ({
               step={1000}
               disabled={readOnly}
               value={cash.modal}
-              onChange={(e) => onChangeCash({ ...cash, modal: Math.max(0, Number(e.target.value) || 0) })}
+              onChange={(e) =>
+                onChangeCash({
+                  ...cash,
+                  modal: Math.max(0, Number(e.target.value) || 0),
+                  openingBalanceSource: 'manual',
+                })
+              }
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono font-semibold text-slate-900 bg-white focus:border-slate-900 focus:outline-none disabled:bg-slate-100"
             />
           </div>
-          <div className="md:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">
+          <div className="md:col-span-6">
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
               Sumber / Catatan Saldo Awal
             </label>
             <input
@@ -250,6 +266,19 @@ export const CashLedgerSection: React.FC<CashLedgerSectionProps> = ({
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 bg-white focus:border-slate-900 focus:outline-none disabled:bg-slate-100"
             />
           </div>
+          {!readOnly && onPullPreviousBalance && (
+            <div className="md:col-span-3">
+              <button
+                type="button"
+                onClick={onPullPreviousBalance}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 transition cursor-pointer whitespace-nowrap"
+                title="Sinkronkan saldo awal dengan saldo akhir laporan hari sebelumnya"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Tarik Saldo Kemarin
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Form Tambah / Edit Mutasi Kas */}
@@ -492,60 +521,152 @@ export const CashLedgerSection: React.FC<CashLedgerSectionProps> = ({
           ))}
         </div>
 
-        {/* Summary & Physical Reconciliation Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 pt-2 border-t border-slate-200">
-          <div className="rounded-lg border border-slate-200 p-2.5 bg-slate-50/50">
-            <div className="text-[10px] font-semibold text-slate-500 uppercase">Total Uang Masuk</div>
-            <div className="text-sm font-mono font-bold text-emerald-700">{rp(ledger.totalDebit)}</div>
+        {/* Summary Totals Strip (Before Physical Count) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-200">
+          <div className="rounded-lg border border-slate-200 p-2.5 bg-slate-50/70">
+            <div className="text-[11px] font-medium text-slate-500">Total Uang Masuk</div>
+            <div className="text-sm font-mono font-bold tabular-nums text-emerald-700 mt-0.5">
+              {rp(ledger.totalDebit)}
+            </div>
           </div>
-          <div className="rounded-lg border border-slate-200 p-2.5 bg-slate-50/50">
-            <div className="text-[10px] font-semibold text-slate-500 uppercase">Total Uang Keluar</div>
-            <div className="text-sm font-mono font-bold text-red-700">{rp(ledger.totalCredit)}</div>
+          <div className="rounded-lg border border-slate-200 p-2.5 bg-slate-50/70">
+            <div className="text-[11px] font-medium text-slate-500">Total Uang Keluar</div>
+            <div className="text-sm font-mono font-bold tabular-nums text-red-700 mt-0.5">
+              {rp(ledger.totalCredit)}
+            </div>
           </div>
-          <div className="rounded-lg border border-slate-200 p-2.5 bg-slate-50/50">
-            <div className="text-[10px] font-semibold text-slate-500 uppercase">Setoran Owner</div>
-            <div className="text-sm font-mono font-bold text-slate-800">{rp(ledger.totalOwnerDeposit)}</div>
+          <div className="rounded-lg border border-slate-200 p-2.5 bg-slate-50/70">
+            <div className="text-[11px] font-medium text-slate-500">Setoran Owner</div>
+            <div className="text-sm font-mono font-bold tabular-nums text-slate-800 mt-0.5">
+              {rp(ledger.totalOwnerDeposit)}
+            </div>
           </div>
-          <div className="rounded-lg border border-slate-900/20 p-2.5 bg-slate-900 text-white">
-            <div className="text-[10px] font-semibold text-slate-300 uppercase">Saldo Akhir Seharusnya</div>
-            <div className="text-sm font-mono font-bold">{rp(ledger.expectedClosing)}</div>
-          </div>
-          <div className={`col-span-2 lg:col-span-1 rounded-lg border p-2.5 ${statusColor}`}>
-            <div className="text-[10px] font-semibold uppercase opacity-80">Selisih Kas</div>
-            <div className="text-sm font-mono font-bold">
-              {rp(ledger.diff)} · {ledger.status}
+          <div className="rounded-lg border border-slate-900 p-2.5 bg-slate-900 text-white">
+            <div className="text-[11px] font-medium text-slate-300">Saldo Akhir Sistem</div>
+            <div className="text-sm font-mono font-extrabold tabular-nums mt-0.5">
+              {rp(ledger.expectedClosing)}
             </div>
           </div>
         </div>
 
-        {/* Physical Count Input & Note */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">
-              Uang Fisik Dihitung di Laci (Rp)
-            </label>
-            <input
-              type="number"
-              min={0}
-              step={1000}
-              disabled={readOnly}
-              value={cash.actual}
-              onChange={(e) => onChangeCash({ ...cash, actual: Math.max(0, Number(e.target.value) || 0) })}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono font-bold text-slate-900 bg-white focus:border-slate-900 focus:outline-none disabled:bg-slate-100"
-            />
+        {/* Physical Count Panel (INPUT FIRST -> RESULT BELOW) */}
+        <div className="rounded-xl border border-slate-300 bg-slate-50/80 p-4 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-slate-900">
+                Hitung Uang Fisik di Laci (Konfirmasi Akhir Shift)
+              </h3>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                Isi jumlah uang tunai nyata di laci setelah toko tutup. Jika dibiarkan kosong, status akan tetap <strong>BELUM DIHITUNG</strong> (bukan minus).
+              </p>
+            </div>
           </div>
-          <div className="md:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wide mb-1">
-              Catatan Rekonsiliasi Kas
-            </label>
-            <input
-              type="text"
-              disabled={readOnly}
-              value={cash.note}
-              onChange={(e) => onChangeCash({ ...cash, note: e.target.value })}
-              placeholder="Contoh: Selisih kembalian / uang receh disimpan di laci atas"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 bg-white focus:border-slate-900 focus:outline-none disabled:bg-slate-100"
-            />
+
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+            <div className="md:col-span-5">
+              <label htmlFor="cashPhysicalInput" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Uang Fisik Dihitung di Laci (Rp)
+              </label>
+              <input
+                id="cashPhysicalInput"
+                type="number"
+                min={0}
+                step={1000}
+                disabled={readOnly}
+                placeholder="Kosong — belum dihitung"
+                value={ledger.physicalCounted ? cash.actual : ''}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === '') {
+                    onChangeCash({ ...cash, actual: 0, physicalCounted: false });
+                  } else {
+                    onChangeCash({
+                      ...cash,
+                      actual: Math.max(0, Math.round(Number(raw) || 0)),
+                      physicalCounted: true,
+                    });
+                  }
+                }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono font-bold tabular-nums text-slate-900 bg-white focus:border-slate-900 focus:outline-none disabled:bg-slate-100 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400"
+              />
+              {!readOnly && (
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeCash({
+                        ...cash,
+                        actual: ledger.expectedClosing,
+                        physicalCounted: true,
+                      });
+                      onNotify?.(
+                        'success',
+                        `Fisik laci dikonfirmasi sesuai sistem (${rp(ledger.expectedClosing)}).`,
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-700 text-white text-[11px] font-semibold hover:bg-emerald-800 transition cursor-pointer whitespace-nowrap"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Sesuai Sistem ({rp(ledger.expectedClosing)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeCash({ ...cash, actual: 0, physicalCounted: true });
+                      onNotify?.('info', 'Fisik laci dicatat Rp0 (laci kosong).');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 text-[11px] font-semibold hover:bg-slate-100 transition cursor-pointer whitespace-nowrap"
+                  >
+                    Set Rp0
+                  </button>
+                  {ledger.physicalCounted && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeCash({ ...cash, actual: 0, physicalCounted: false })}
+                      className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-slate-500 hover:text-slate-800 text-[11px] font-medium cursor-pointer whitespace-nowrap"
+                    >
+                      Kosongkan
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="md:col-span-7">
+              <label htmlFor="cashReconNote" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Catatan Rekonsiliasi Kas
+              </label>
+              <input
+                id="cashReconNote"
+                type="text"
+                disabled={readOnly}
+                value={cash.note}
+                onChange={(e) => onChangeCash({ ...cash, note: e.target.value })}
+                placeholder="Contoh: Uang receh disimpan di laci atas / selisih kembalian"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 bg-white focus:border-slate-900 focus:outline-none disabled:bg-slate-100"
+              />
+            </div>
+          </div>
+
+          {/* Reconciliation Result Banner */}
+          <div className={`rounded-lg border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 ${statusColor}`}>
+            <div className="flex items-center gap-2 text-xs font-bold">
+              {ledger.status === 'BELUM_DIHITUNG' ? (
+                <Clock className="w-4 h-4 shrink-0" />
+              ) : ledger.status === 'KLOP' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              )}
+              <span>
+                Status Kas: {statusLabel}
+              </span>
+            </div>
+            <div className="text-xs font-mono font-extrabold tabular-nums">
+              {ledger.status === 'BELUM_DIHITUNG'
+                ? `Saldo sistem ${rp(ledger.expectedClosing)} · Menunggu hitung fisik`
+                : `Fisik ${rp(ledger.actualPhysical)} − Sistem ${rp(ledger.expectedClosing)} = ${ledger.diff > 0 ? `+${rp(ledger.diff)}` : rp(ledger.diff)}`}
+            </div>
           </div>
         </div>
       </div>

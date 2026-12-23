@@ -91,6 +91,8 @@ export interface CashLedgerRowComputed extends CashLedgerEntry {
   runningBalance: number;
 }
 
+export type CashStatus = 'KLOP' | 'LEBIH' | 'KURANG' | 'BELUM_DIHITUNG';
+
 export interface CashLedgerStats {
   openingBalance: number;
   totalDebit: number;
@@ -98,8 +100,9 @@ export interface CashLedgerStats {
   totalOwnerDeposit: number;
   expectedClosing: number;
   actualPhysical: number;
+  physicalCounted: boolean;
   diff: number;
-  status: 'KLOP' | 'LEBIH' | 'KURANG';
+  status: CashStatus;
   rows: CashLedgerRowComputed[];
 }
 
@@ -107,6 +110,9 @@ export interface CashState {
   modal: number;
   expense: number;
   actual: number;
+  /** true when staff explicitly counted physical cash (even if Rp0); false/undefined when 0 means uncounted */
+  physicalCounted?: boolean;
+  openingBalanceSource?: 'auto_prev' | 'manual';
   note: string;
   openingBalanceNote?: string;
 }
@@ -238,8 +244,9 @@ export interface CashReconciliationStats {
   expense: number;
   expected: number;
   actual: number;
+  physicalCounted: boolean;
   diff: number;
-  status: 'KLOP' | 'LEBIH' | 'KURANG';
+  status: CashStatus;
 }
 
 export interface FnbStatItem {
@@ -270,6 +277,7 @@ export interface RecapPeriodSummary {
   grandTotal: number;
   avgDailyRevenue: number;
   totalCashVariance: number;
+  countedCashDays: number;
   openingBalancePeriod: number;
   totalCashDebit: number;
   totalCashCredit: number;
@@ -287,6 +295,8 @@ export interface RecapPeriodSummary {
     expense: number;
     ownerDeposit: number;
     cashDiff: number;
+    cashCounted: boolean;
+    cashStatus: CashStatus;
     openingCash: number;
     closingCash: number;
     petugas: string;
